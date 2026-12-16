@@ -1,0 +1,304 @@
+# -*- coding: utf-8 -*-
+"""Dünya kayıtları ve oyuncu profili.
+
+Her dünya `data/worlds/<id>.json` dosyasında saklanır. Dosyada harita
+tohumu, altın yığınlarının güncel durumu ve IP anahtarlı oyuncu kayıtları
+(isim, altın, petler, takılı petler, renk) bulunur. Aynı IP ile tekrar
+bağlanan oyuncuya burada kayıtlı isim verilir.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from config import DATA_DIR, MAX_EQUIPPED, WORLD_DIR
+from hnet.logging_system import log
+
+_WORLD_ID_RE = re.compile(r"^w_[a-f0-9]{6,12}$")
+
+
+def now_ts() -> float:
+    return time.time()
+
+
+def sanitize_name(name: object, fallback: str = "Oyuncu", max_len: int = 18) -> str:
+    s = str(name or "").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    s = "".join(ch for ch in s if ch.isprintable()).strip()
+    s = re.sub(r"\s+", " ", s)
+    if not s:
+        return fallback
+    return s[:max_len]
+
+
+def sanitize_world_name(name: object, fallback: str = "Yeni Dünya") -> str:
+    s = sanitize_name(name, fallback=fallback, max_len=28)
+    return s or fallback
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f".{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------------------- profil
+class Profile:
+    """Yerel oyuncu profili: görünen ad ve kalıcı istemci kimliği."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path else (DATA_DIR / "profile.json")
+        self.lock = threading.RLock()
+        self.data = {"name": "Gezgin", "client_id": uuid.uuid4().hex, "last_ip": ""}
+        self.load()
+
+    def load(self) -> None:
+        with self.lock:
+            try:
+                if self.path.exists():
+                    raw = json.loads(self.path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        self.data["name"] = sanitize_name(raw.get("name", "Gezgin"), "Gezgin")
+                        cid = str(raw.get("client_id", ""))
+                        if len(cid) >= 8:
+                            self.data["client_id"] = cid
+                        self.data["last_ip"] = str(raw.get("last_ip", ""))[:64]
+                        return
+            except (OSError, ValueError) as exc:
+                log("WARNING", f"Profil okunamadı, varsayılan kullanılacak: {exc}")
+            self.save()
+
+    def save(self) -> None:
+        with self.lock:
+            try:
+                _write_json_atomic(self.path, dict(self.data))
+            except OSError as exc:
+                log("ERROR", f"Profil kaydedilemedi: {exc}")
+
+    @property
+    def name(self) -> str:
+        return self.data["name"]
+
+    @property
+    def client_id(self) -> str:
+        return self.data["client_id"]
+
+    @property
+    def last_ip(self) -> str:
+        return self.data.get("last_ip", "")
+
+    def set_name(self, name: str) -> str:
+        clean = sanitize_name(name, "Gezgin", 16)
+        with self.lock:
+            self.data["name"] = clean
+            self.save()
+        return clean
+
+    def set_last_ip(self, ip: str) -> None:
+        with self.lock:
+            self.data["last_ip"] = str(ip or "")[:64]
+            self.save()
+
+
+# --------------------------------------------------------------------------- dünya deposu
+class WorldStore:
+    def __init__(self, worlds_dir: Path | None = None):
+        self.dir = Path(worlds_dir) if worlds_dir else WORLD_DIR
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+
+    # ------------------------------------------------------------- yollar
+    def _path(self, world_id: str) -> Path:
+        if not _WORLD_ID_RE.match(str(world_id)):
+            raise ValueError("Geçersiz dünya kimliği")
+        return self.dir / f"{world_id}.json"
+
+    def exists(self, world_id: str) -> bool:
+        try:
+            return self._path(world_id).exists()
+        except ValueError:
+            return False
+
+    # ------------------------------------------------------------- CRUD
+    def create_world(self, name: str, seed: int | None = None) -> dict:
+        clean = sanitize_world_name(name)
+        if seed is None:
+            seed = secrets.randbelow(900000) + 100000
+        try:
+            seed = int(seed) % 1_000_000
+            if seed <= 0:
+                seed += 1
+        except (TypeError, ValueError):
+            seed = secrets.randbelow(900000) + 100000
+        with self.lock:
+            world_id = "w_" + uuid.uuid4().hex[:8]
+            while (self.dir / f"{world_id}.json").exists():
+                world_id = "w_" + uuid.uuid4().hex[:8]
+            ts = now_ts()
+            world = {
+                "format": 1,
+                "id": world_id,
+                "name": clean,
+                "seed": seed,
+                "created": ts,
+                "updated": ts,
+                "players": {},
+                "gold": [],
+            }
+            _write_json_atomic(self._path(world_id), world)
+        log("INFO", f"Dünya oluşturuldu: '{clean}' (kimlik {world_id}, tohum {seed}).")
+        return world
+
+    def list_worlds(self) -> list[dict]:
+        out = []
+        with self.lock:
+            for path in sorted(self.dir.glob("w_*.json")):
+                try:
+                    world = json.loads(path.read_text(encoding="utf-8"))
+                    if not isinstance(world, dict) or not world.get("id"):
+                        continue
+                    players = world.get("players") or {}
+                    gold = world.get("gold") or []
+                    total_gold = 0
+                    for n in gold:
+                        if isinstance(n, dict):
+                            try:
+                                total_gold += max(0, int(n.get("amount", 0)))
+                            except (TypeError, ValueError):
+                                pass
+                    out.append({
+                        "id": world["id"],
+                        "name": sanitize_world_name(world.get("name", "Dünya")),
+                        "seed": int(world.get("seed", 1) or 1),
+                        "created": float(world.get("created", 0.0) or 0.0),
+                        "updated": float(world.get("updated", 0.0) or 0.0),
+                        "player_count": len(players) if isinstance(players, dict) else 0,
+                        "gold_total": total_gold,
+                    })
+                except (OSError, ValueError) as exc:
+                    log("WARNING", f"Dünya dosyası atlandı ({path.name}): {exc}")
+        out.sort(key=lambda w: w.get("updated", 0.0), reverse=True)
+        return out
+
+    def delete_world(self, world_id: str) -> bool:
+        with self.lock:
+            try:
+                path = self._path(world_id)
+            except ValueError:
+                return False
+            if not path.exists():
+                return False
+            os.remove(path)
+        log("INFO", f"Dünya silindi: {world_id}.")
+        return True
+
+    def load_world(self, world_id: str) -> dict | None:
+        with self.lock:
+            try:
+                path = self._path(world_id)
+            except ValueError:
+                return None
+            if not path.exists():
+                return None
+            try:
+                world = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                log("ERROR", f"Dünya yüklenemedi ({world_id}): {exc}")
+                return None
+            if not isinstance(world, dict):
+                return None
+            world.setdefault("players", {})
+            world.setdefault("gold", [])
+            return world
+
+    # ------------------------------------------------------------- oyuncu kimliği
+    def resolve_identity(self, world_id: str, ip: str, requested_name: str) -> dict:
+        """IP kayıtlıysa kayıtlı ismi döndürür; değilse yeni kayıt açar.
+
+        Dönen sözlük: name, returning, gold, pets, equipped, next_pet_id,
+        color, total_players, world_name.
+        """
+        ip = str(ip or "0.0.0.0")
+        with self.lock:
+            world = self.load_world(world_id)
+            if world is None:
+                raise FileNotFoundError(f"Dünya bulunamadı: {world_id}")
+            players = world.setdefault("players", {})
+            rec = players.get(ip)
+            returning = bool(isinstance(rec, dict) and rec.get("name"))
+            if returning:
+                rec["last_seen"] = now_ts()
+                name = sanitize_name(rec.get("name"), "Oyuncu", 16)
+                rec["name"] = name
+                gold = max(0, int(rec.get("gold", 0) or 0))
+                pets = [p for p in (rec.get("pets") or []) if isinstance(p, dict)]
+                equipped = [str(u) for u in (rec.get("equipped") or [])][:MAX_EQUIPPED]
+                valid = {str(p.get("uid")) for p in pets}
+                equipped = [u for u in equipped if u in valid]
+                next_pet_id = max(1, int(rec.get("next_pet_id", len(pets) + 1) or 1))
+                color = abs(int(rec.get("color", len(players) % 4))) % 4
+                rec.update({"gold": gold, "pets": pets, "equipped": equipped,
+                            "next_pet_id": next_pet_id, "color": color})
+            else:
+                name = sanitize_name(requested_name, "Oyuncu", 16)
+                if name == "Oyuncu":
+                    name = f"Oyuncu{len(players) + 1}"
+                gold = 0
+                pets = []
+                equipped = []
+                next_pet_id = 1
+                color = len(players) % 4
+                rec = {
+                    "name": name, "gold": gold, "pets": pets, "equipped": equipped,
+                    "next_pet_id": next_pet_id, "color": color,
+                    "first_seen": now_ts(), "last_seen": now_ts(),
+                }
+                players[ip] = rec
+            world["updated"] = now_ts()
+            _write_json_atomic(self._path(world_id), world)
+        log("INFO", f"Kimlik çözüldü: {ip} -> '{name}' "
+                    f"({'kayıtlı isim' if returning else 'yeni kayıt'}, dünya {world_id}).")
+        return {
+            "name": name, "returning": returning, "gold": gold, "pets": [dict(p) for p in pets],
+            "equipped": list(equipped), "next_pet_id": next_pet_id, "color": color,
+            "total_players": len(players), "world_name": world.get("name", "Dünya"),
+        }
+
+    def save_runtime(self, world_id: str, runtime_players: list[dict],
+                     gold_records: list[dict], extra: dict | None = None) -> bool:
+        """Sunucudaki canlı durumu dünya dosyasına işler (çevrimdışı kayıtlar korunur)."""
+        with self.lock:
+            world = self.load_world(world_id)
+            if world is None:
+                log("WARNING", f"Kayıt atlandı; dünya dosyası yok: {world_id}")
+                return False
+            players = world.setdefault("players", {})
+            for p in runtime_players:
+                ip = str(p.get("ip", "0.0.0.0"))
+                prev = players.get(ip, {}) if isinstance(players.get(ip), dict) else {}
+                players[ip] = {
+                    "name": sanitize_name(p.get("name"), "Oyuncu", 16),
+                    "gold": max(0, int(p.get("gold", 0))),
+                    "pets": [dict(pet) for pet in (p.get("pets") or [])],
+                    "equipped": [str(u) for u in (p.get("equipped") or [])][:MAX_EQUIPPED],
+                    "next_pet_id": max(1, int(p.get("next_pet_id", 1))),
+                    "color": abs(int(p.get("color", 0))) % 4,
+                    "first_seen": prev.get("first_seen", now_ts()),
+                    "last_seen": now_ts(),
+                }
+            world["gold"] = gold_records
+            if extra:
+                world.update(extra)
+            world["updated"] = now_ts()
+            try:
+                _write_json_atomic(self._path(world_id), world)
+            except OSError as exc:
+                log("ERROR", f"Dünya kaydedilemedi ({world_id}): {exc}")
+                return False
+        return True
