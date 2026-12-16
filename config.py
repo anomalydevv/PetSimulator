@@ -1,0 +1,41 @@
+# -*- coding: utf-8 -*-
+"""PetSimulator genel yapılandırması ve dosya yolları."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+ASSET_DIR = ROOT / "assets" / "models"
+DATA_DIR = ROOT / "data"
+WORLD_DIR = DATA_DIR / "worlds"
+LOG_DIR = ROOT / "logs"
+SCREENSHOT_DIR = ROOT / "screenshots"
+
+APP_NAME = "PETSIMULATOR"
+APP_SUBTITLE = "ALTIN MADENİ"
+WINDOW_W = 1280
+WINDOW_H = 720
+MIN_WINDOW_W = 1024
+MIN_WINDOW_H = 620
+
+# HydrogenNET / LAN
+HNET_NAME = "HydrogenNET"
+HNET_DISCOVERY_PORT = 47777
+HNET_TCP_PORT = 47800
+HNET_TCP_PORT_TRIES = 24
+HNET_PROTOCOL = 1
+HNET_BEACON_INTERVAL = 1.0
+HNET_HOST_TTL = 4.0
+MAX_PLAYERS = 8
+
+# Oyun ekonomisi
+CLICK_BASE = 1
+EGG_COST = 50
+ROYAL_EGG_COST = 200
+FOREST_EGG_COST = 400
+MAX_EQUIPPED = 3
+PET_ATTACK_INTERVAL = 0.7
+GOLD_CAP = 10000
+RESPAWN_SECONDS = 10.0
+MINE_REACH = 8.5
+MINE_COOLDOWN = 0.09
+SNAPSHOT_HZ = 12.0
+AUTOSAVE_SECONDS = 3.0
