@@ -1,0 +1,702 @@
+{
+  "format": "PSM",
+  "version": 1,
+  "name": "fox",
+  "units": "meters",
+  "palette": {
+    "name": "Tilki",
+    "fur": [
+      228,
+      122,
+      54
+    ],
+    "fur_light": [
+      248,
+      166,
+      86
+    ],
+    "fur_dark": [
+      128,
+      66,
+      36
+    ],
+    "belly": [
+      255,
+      244,
+      226
+    ],
+    "eye": [
+      52,
+      34,
+      20
+    ],
+    "nose": [
+      38,
+      28,
+      26
+    ],
+    "inner_ear": [
+      238,
+      170,
+      150
+    ],
+    "white": [
+      255,
+      250,
+      240
+    ],
+    "collar": [
+      72,
+      120,
+      170
+    ],
+    "bell": [
+      255,
+      214,
+      96
+    ]
+  },
+  "meshes": {
+    "body": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.36,
+          "segments": 12,
+          "stacks": 6,
+          "pos": [
+            0,
+            0.42,
+            0
+          ]
+        },
+        "color": "fur",
+        "scale": [
+          0.8,
+          0.74,
+          1.22
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.22,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.36,
+            0.16
+          ]
+        },
+        "color": "belly",
+        "scale": [
+          0.85,
+          0.7,
+          1.0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.2,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.41,
+            0.3
+          ]
+        },
+        "color": "white",
+        "scale": [
+          0.9,
+          0.95,
+          0.62
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.115,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0.15,
+            0.12,
+            0.26
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          0.8,
+          1.15,
+          0.95
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.115,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            -0.15,
+            0.12,
+            0.26
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          0.8,
+          1.15,
+          0.95
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.12,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0.17,
+            0.11,
+            -0.24
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          0.8,
+          1.05,
+          1.25
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.12,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            -0.17,
+            0.11,
+            -0.24
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          0.8,
+          1.05,
+          1.25
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.12,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0,
+            0.665,
+            -0.1
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          1.35,
+          0.28,
+          0.42
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.11,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0,
+            0.675,
+            0.06
+          ]
+        },
+        "color": "fur_dark",
+        "scale": [
+          1.35,
+          0.28,
+          0.42
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.22,
+          "height": 0.065,
+          "segments": 12,
+          "pos": [
+            0,
+            0.615,
+            0.3
+          ]
+        },
+        "color": "collar",
+        "scale": [
+          1.0,
+          1.0,
+          0.85
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.06,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0,
+            0.565,
+            0.495
+          ]
+        },
+        "color": "bell"
+      }
+    ],
+    "head": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.3,
+          "segments": 12,
+          "stacks": 6,
+          "pos": [
+            0,
+            0.05,
+            0
+          ]
+        },
+        "color": "fur",
+        "scale": [
+          1.04,
+          0.92,
+          1.0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.135,
+          "height": 0.3,
+          "segments": 8,
+          "pos": [
+            0.185,
+            0.31,
+            -0.01
+          ]
+        },
+        "color": "fur",
+        "top_radius": 0.012,
+        "rot": [
+          0,
+          0,
+          -16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.135,
+          "height": 0.3,
+          "segments": 8,
+          "pos": [
+            -0.185,
+            0.31,
+            -0.01
+          ]
+        },
+        "color": "fur",
+        "top_radius": 0.012,
+        "rot": [
+          0,
+          0,
+          16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "height": 0.12,
+          "segments": 6,
+          "pos": [
+            0.222,
+            0.44,
+            -0.01
+          ]
+        },
+        "color": "fur_dark",
+        "top_radius": 0.01,
+        "rot": [
+          0,
+          0,
+          -16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "height": 0.12,
+          "segments": 6,
+          "pos": [
+            -0.222,
+            0.44,
+            -0.01
+          ]
+        },
+        "color": "fur_dark",
+        "top_radius": 0.01,
+        "rot": [
+          0,
+          0,
+          16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.07,
+          "height": 0.16,
+          "segments": 6,
+          "pos": [
+            0.188,
+            0.3,
+            0.05
+          ]
+        },
+        "color": "inner_ear",
+        "top_radius": 0.01,
+        "rot": [
+          0,
+          0,
+          -16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.07,
+          "height": 0.16,
+          "segments": 6,
+          "pos": [
+            -0.188,
+            0.3,
+            0.05
+          ]
+        },
+        "color": "inner_ear",
+        "top_radius": 0.01,
+        "rot": [
+          0,
+          0,
+          16
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.16,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            -0.03,
+            0.23
+          ]
+        },
+        "color": "belly",
+        "scale": [
+          0.82,
+          0.7,
+          1.05
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.14,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0.13,
+            -0.035,
+            0.19
+          ]
+        },
+        "color": "white",
+        "scale": [
+          0.95,
+          0.74,
+          0.92
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.14,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            -0.13,
+            -0.035,
+            0.19
+          ]
+        },
+        "color": "white",
+        "scale": [
+          0.95,
+          0.74,
+          0.92
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.048,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0,
+            0.025,
+            0.415
+          ]
+        },
+        "color": "nose",
+        "scale": [
+          1.05,
+          0.8,
+          0.8
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.055,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0.12,
+            0.085,
+            0.272
+          ]
+        },
+        "color": "eye",
+        "scale": [
+          0.85,
+          1.1,
+          0.45
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.055,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            -0.12,
+            0.085,
+            0.272
+          ]
+        },
+        "color": "eye",
+        "scale": [
+          0.85,
+          1.1,
+          0.45
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.017,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.104,
+            0.108,
+            0.292
+          ]
+        },
+        "color": "white"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.017,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.136,
+            0.108,
+            0.292
+          ]
+        },
+        "color": "white"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.19,
+            0.012,
+            0.012
+          ],
+          "pos": [
+            0.27,
+            -0.04,
+            0.215
+          ]
+        },
+        "color": "white",
+        "rot": [
+          0,
+          0,
+          8
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.19,
+            0.012,
+            0.012
+          ],
+          "pos": [
+            -0.27,
+            -0.04,
+            0.215
+          ]
+        },
+        "color": "white",
+        "rot": [
+          0,
+          0,
+          -8
+        ]
+      }
+    ],
+    "tail": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.15,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.09,
+            0
+          ]
+        },
+        "color": "fur"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.17,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.27,
+            -0.07
+          ]
+        },
+        "color": "fur"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.16,
+          "segments": 10,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.45,
+            -0.12
+          ]
+        },
+        "color": "fur_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.125,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0,
+            0.62,
+            -0.16
+          ]
+        },
+        "color": "white",
+        "scale": [
+          0.9,
+          1.15,
+          0.9
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.08,
+          "segments": 8,
+          "stacks": 4,
+          "pos": [
+            0.08,
+            0.33,
+            0.02
+          ]
+        },
+        "color": "fur_dark"
+      }
+    ]
+  }
+}
