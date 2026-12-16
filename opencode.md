@@ -1,0 +1,82 @@
+# PetSimulator opencode.md
+
+- Görev: 3D sahne bozukluğu + Türkçe karakter sorunu kökten çözüldü.
+- `game/render_base.py`: TriMesh.to_model içindeki cffi tamponları (vertices/normals/texcoords/colors) atama sonrası GC tarafından serbest bırakılıyordu; `_MESH_BUFFER_KEEPALIVE` ile referans tutuldu. Index tamponu kaldırıldı (non-indexed draw), köşe sınırı 300000.
+- `app.py` + `game/play.py`: her karede `rl.clear_background` çağrılmıyordu; derinlik tamponu temizlenmediği için önceki karenin derinliği yeni kareyi kesiyor, gökyüzü delikleri/şeritler oluşuyordu. Eklendi.
+- `game/csg.py`: küre alt başlık üçgenleri ve wedge yüzeyleri ters sarımdı (içe dönük normaller / BSP union bozulması); düzeltildi.
+- `game/psm.py`: subtract/intersect parçaları renksiz olduğundan kesim yüzeyleri gri kalıyordu; son geçerli renk devralınıyor.
+- `game/ui.py`: pyray sarmalayıcısı `ffi.new("int[]")` dizisini `int(*)[N]`'e çevirip load_font_ex'i patlatıyordu; istisna yutulup varsayılan ASCII bitmap fontuna düşülüyordu (Türkçe harfler '?'). `ffi.cast("int *", ...)` ile düzeltildi; Segoe UI / Bahnschrift Türkçe gliflerle yükleniyor.
+
+## Ana menü render + mantık hataları (2. tur)
+- `game/ui.py`: `c()` fonksiyonu RGBA demetlerinde 4. bileşeni (alfa) yok sayıp her zaman 255 veriyordu; tüm yarı saydam paneller/kaplamalar opak kalıyor, menüde siyah panel 760px'te sert kesiliyordu. 4 bileşenli demetlerde alfa artık kullanılıyor (clamp 0-255).
+- `game/showcase.py`: diorama yeniden çerçevelendi; kamera sahne merkezi etrafında döner, bakış noktası sola kaydırılarak diorama sağ panele ortalanır. Maden kapısı uzaklaştırıldı/küçültüldü (0.78 ölçek, z=-12.4), zemin katmanları ayrıştırıldı, TOP_Y platform üst yüzeyiyle eşitlendi (0.62*0.68), eşyalar/kediler/altınlar dengeli yerleştirildi.
+- `app.py`: menü sol paneli düz koyu zemin + yumuşak alfa geçişi (580→850px); gökyüzü güneşi (0.925, 0.10) sağ üste alındı. `render()` artık modal açıkken (logs/help) alttaki menü/dünya listesini çizmiyor; `_draw_worlds` create/sil modalı açıkken yalnızca modalı çiziyor → arka plan butonlarına tıklama sızması bitti.
+- `game/play.py`: HUD pet yuvaları modal açıkken tıklanamıyor; ölü `if ... pass` kaldırıldı.
+- Durum: tamamlandı; menü, dünya listesi, oluşturma modalı, oyun içi ve duraklatma ekran görüntüleriyle doğrulandı.
+
+## Otomatik pet saldırısı + yeni petler (3. tur)
+- `game/model_defs.py`: RABBIT_PALETTES/FOX_PALETTES ve `_rabbit_spec()` / `_fox_spec()` eklendi (uzun kulaklı tavşan, büyük kuyruklu tilki; parça adları body/head/tail). `all_specs()` içine rabbit.psm, fox.psm eklendi; ilk çalıştırmada yazıldı.
+- `game/assets.py`: PSM_FILES'a rabbit/fox eklendi; `self.pets[species][rarity]` + `pet_parts()` (cats geriye dönük alias).
+- `game/world_render.py`: `draw_pet(..., species="cat")` eklendi.
+- `game/economy.py`: 9 pet (eski 3 kedi uyumluluk + 3 tavşan + 3 tilki), `CRATES` (standart 50 altın tavşan %75/%22/%3, kraliyet 200 altın tilki %62/%30/%8), `crate_infos`, `crate_odds`, `odds_text`, `roll_egg(crate_id, rng)`, `make_pet` artık `model` alanı da döndürür.
+- `config.py`: `ROYAL_EGG_COST = 200`, `PET_ATTACK_INTERVAL = 0.7`.
+- `net/server.py`: `buy_egg` mesajı `crate` alır; `_process_pet_attacks(now)` takılı petlerin toplam bonusunu tıklanan altına her 0.7 sn'de bir uygular (`pet_hit` olayı), hedef altın tükenirse/envanter boşalırsa/oyuncu `MINE_REACH+0.9` dışına çıkarsa hedef temizlenir. Snapshot'a oyuncu `target` ve pet `model` eklendi; welcome config `crates` + `pet_attack_interval`.
+- `game/play.py`: `pet_hit` olayı (yüzen +N, kıvılcım, tükenme bildirimi, `pet_lunge` vuruş animasyonu); petler `_pet_tracks` ile yumuşak takip eder, hedef altın varken etrafına koşup yönelir, vuruşta hamle yapar; uzaklaşınca oyuncunun yanına döner. Pet paneli iki kasa kartı gösterir; egg modal kasa maliyetiyle aynı kasadan tekrar açar. Toast'lar modal üstüne binmez.
+- `game/showcase.py` + `app.py`: menü dioramasında tavşan/tilki sergilenir; açıklama ve yardım metinleri güncellendi.
+- Durum: tamamlandı; sunucu uçtan uca test + menü/panel/egg/oyun içi ekran görüntüleriyle doğrulandı.
+
+## Envanter + pet satışı + yan yana kasalar + hasarlı altın görünümü (4. tur)
+- Web araştırması (Pet Simulator X/99): spawn bölgesinde yumurtalar/kasalar yan yana sıralanır, breakable'lar hasar aldıkça küçülür/parçalanır. Uygulandı.
+- `game/model_defs.py` + `game/assets.py`: yeni `egg_stand_royal.psm` (mermer sütun, mavi kadife, altın taç, elmaslar) — standart kasadan farklı siluet; `assets.egg_crates` sözlüğü.
+- `game/layout.py`: `EGG_STAND_XS = (-2.25, 2.25)` iki kasa yan yana, `EGG_STAND_RADII = (0.95, 1.08)` çarpışma yarıçapları.
+- `game/world_render.py`: `draw_static` iki farklı kasa modelini çizer; `gold_visual(node)` ile altın oranına göre görsel tür/kademe (sandık/varil → yığın, yığınlar küçülür) `draw_gold` ve `PlaySession` etiket/merkez/yarıçap hesabında kullanılır.
+- `game/economy.py`: `SELL_PRICES` (kasadan beklenen değerin yarısı: tavşan 33/114/833, tilki 161/333/1250, kedi 30/100/700), `pet_sell_price`, `sell_pet`, `pet_visual` (tür/nadirlik/palet), `rarity_rank`.
+- `net/server.py`: `sell` niyeti → `_on_sell` (altın ekler, takılıysa çıkarır, kayıt/log).
+- `game/ui.py`: `pet_icon(cx, cy, r, palette, species)` — 3B modellere göre tavşan (uzun kulak), tilki (sivri/koyu uçlu kulak, beyaz yanak), kedi vektör ikonları; HUD yuvaları, kasa kartları, envanter ve egg modal bu ikonları kullanır.
+- `game/play.py`: pet paneli 808x676'ya büyütüldü; envanterde tür sekmeleri (Tümü/Tavşan/Tilki/Kedi), arama kutusu, nadirliğe göre sıralama (Efsanevi→Nadir→Normal), Tak/Sat butonları ve satış fiyatı; equipped kartlarda Çıkar/Sat; ESC önce arama odağını bırakır; toast panel alt kenarında.
+- Durum: tamamlandı; panel/filtre/satış/altın bozulması/menü ekran görüntüleri ve sunucu testiyle doğrulandı.
+
+## Kare konferans salonu + Forest Crate + yeni pet modelleri (5. tur)
+- `game/model_defs.py`: yeni türler `monkey` (Maymun), `tiger` (Kaplan), `lion` (Aslan/Mythic), `dino` (Dinozor/Mythic) — palet + gövde/kafa/kuyruk PSM tanımları; `egg_stand_forest.psm` (kütük, yosun, yaprak, yeşil benekli yumurta); `_lobby_spec` kare salon olarak yenilendi (24x20 taban, halı yollar, köşe sütunları, altın trim, güney merdivenleri). `ensure_models` artık spec değiştiyse .psm dosyasını yeniden yazıyor.
+- `game/layout.py`: LOBBY_HALF_X/Z=12/10, LOBBY_Z=37, SPAWN_Z=42.5; kare zemin + merdiven `ground_height`; `inside_lobby_footprint`; üç kasa `EGG_STAND_XS=(-7.2, 0, 7.2)`, EGG_STAND_Z=30.2, EGG_STAND_RADII 3'lü; altın clearance kare alana göre.
+- `game/economy.py`: `mythic` nadirlik kademesi (pembe), `forest` kasası (Forest Crate, 400 altın, ağırlık 60/28/8/4 → Normal %60, Nadir %28, Mythic %12), yeni petler ve satış fiyatları (otomatik), `crate_odds` aynı nadirliği topluyor, `crate_infos` ikon türü/peti döndürüyor.
+- `config.py`: `FOREST_EGG_COST=400`.
+- `game/assets.py`: yeni PSM'ler ve tür paletleri; `egg_crates` 3 kasa.
+- `game/world_render.py`: 3 farklı kasa modeli yan yana, geniş zemin halkası, kare salon clearance; `draw_pet` tür desteği önceki turdan.
+- `game/ui.py`: `pet_icon` maymun, kaplan, aslan (yeleli), dinozor (tepeli/dişli) vektör ikonları.
+- `game/play.py`: kasa kartları 3 sütun; envanter sekmeleri sahip olunan türlere göre dinamik (Tavşan/Tilki/Kedi/Maymun/Kaplan/Aslan/Dinozor), arama kutusu başlık satırında, `mythic` yuva rengi.
+- `game/showcase.py`: diorama kare salon + 3 kasa + ölçek 0.52.
+- `app.py`: yardım metni Forest Crate/Mythic ve pet satışıyla güncellendi.
+- Durum: tamamlandı; menü, spawn/hol, 3 kasa kartı, envanter, Mythic egg modalı ve 4 yeni pet modeli görsel doğrulandı.
+
+## Yumurta menüleri + animasyon + 4 duvar + kasa panelleri + tür bazlı saldırı (6. tur)
+- `game/layout.py`: 4 duvarlı harita için salon güney duvarına yaslandı (LOBBY_Z=43.5, 28×22 m, HALF_X=14/HALF_Z=11), geniş 18 m 4 basamaklı merdiven kuzeye bakar (STEP_START/END=11/12.95), kasa yolları -8.4/0/+8.4, EGG_STAND_Z=50.7, spawn z=37.5 yaw=0. `near_egg_station` artık salon içi veya kasa yakınında True → spawn'da para varken yumurta açılabilir.
+- `game/model_defs.py`: `_lobby_spec` 28×22 + halı yolları (dönüşe göre renkler) + 4 sütun + 4 geniş basamak.
+- `game/world_render.py`: güney duvarı (`_build_one_wall` "south" desteği, içe dönük yüzey); salon 180° döndürülmüş (merdiven kuzeyde), kasalar kuzeye dönük, zemin halkası genişletildi.
+- `game/showcase.py`: diorama yeni salon ölçeği 0.44, 3 kasa yol sonlarında.
+- `game/play.py`: `fmt_int` K/M/B kısaltması; `cam_yaw` başlangıç π, kamera güney duvarı içinde kalır; ESC/Enter yumurta animasyonunu atlar.
+- Kasa panelleri: kasa kartı butonu "İncele · X altın" → `_draw_crate_panel` ayrı panel (kasa özeti, her pet için ikon, nadirlik rozeti, çıkma oranı %, bonus, satış, açıklama, büyük "Yumurta Aç" butonu); geri dönüş.
+- Yumurta açma animasyonu: `_draw_egg_hatch_anim` — sallanan yumurta + ilerleyen çatlaklar → kabuk parçaları saçılır, flaş, pet büyüyerek çıkar (EGG_ANIM_TIME=1.25).
+- Tür bazlı saldırı: `PET_ATTACK_STYLE` (rabbit hop, fox dash, monkey spin, tiger pounce, lion roar, dino stomp, cat paw) + `PET_ATTACK_FX` (ring/slash/burst renkleri) → `_spawn_pet_fx` + `_draw_pet_fx` 2B FX katmanı.
+- Doğrulama: spawn'da satın alma, animasyon kareleri, Forest Crate paneli, dinozor/aslan/kaplan saldırı FX'i ekran görüntüleriyle test edildi.
+- Durum: tamamlandı.
+
+## E envanter + kasa yanında E + 3x açma + çöl/yağmur ormanı + geçit + 4 kat ucuza satış (7. tur)
+- `game/psm.py`: `load_compiled` pickle önbelleği (içerik sha256, `assets/models/.cache`); açılış 3 sn'ye düştü. Boş mesh listesi (tail) artık geçerli.
+- `game/layout.py`: 4 kasa salonu (EGG_STAND_XS 4'lü, desert dahil), `CRATE_POSITIONS` 5 kasa, `near_egg_crate`/`nearest_egg_crate`, orman bölgesi (FOREST_MIN/MAX, RAINFOREST_CRATE 84,24), geçit (GATE_Z=12, GATE_HALF, GATE_X=56.6, GATE_ARCH_X=54.4, GATE_COST=1M), `resolve_player_position(x,z,gate_unlocked)` çoklu bölge + koridor, `inside_forest`, `pick_gold_position(zone)`, `FOREST_GOLD_COUNTS` (f001..f018, yüksek kademe, çok daha fazla altın), `normalize_saved_gold` eksik orman düğümlerini ekler/mevcut altını korur.
+- `game/model_defs.py`: 8 yeni pet (roach, centipede, scorpion, sandworm, parrot, gecko, anaconda, dragon), 2 kasa modeli (egg_stand_desert, egg_stand_rainforest), gate_arch.psm, lobi 4 halı yol (sand/green/blue/red).
+- `game/assets.py`: yeni PSM/paletler, egg_crates 5 kasa, gate_arch.
+- `game/economy.py`: Çöl Yumurtası (750; Hamam Böceği/Kırkayak/Akrep/Kum Solucanı), Yağmur Ormanı Kasası (1500; Papağan/Gekko/Anakonda/Ejderha), satış fiyatı gerçek değerin 1/4'ü (4 kat ucuza), pet_visual yeni türler.
+- `game/world_render.py`: doğu duvarında geçit açıklığı, orman bölgesi zemini + tropikal tepeler + 34 ağaç, 4 salon kasası + orman kasası, geçit kemeri, `PET_RIG` (böcek/sürüngen/kuş/ejderha baş-kuyruk ofsetleri).
+- `game/ui.py`: roach/centipede/scorpion/sandworm/parrot/gecko/anaconda/dragon vektör ikonları.
+- `game/play.py`: E normalde envanter (kasa kartları kaldırıldı, panel envantere göre yeniden düzenlendi); kasa yanında E kasa panelini açar; geçit yanında E 1.0M ile açar; kasa panelinde "Yumurta Aç" ve "3 Defa Aç" butonları; çoklu egg_result kuyruğu; havada kilitli/açık geçit tabelası; HUD kasa/geçit ipucu; tür bazlı yeni saldırı tarzları (skitter, whip, sting, burrow, flyby, zap, coil, fire) ve ejderha ağızdan alev FX'i; kamera orman sınırına kadar genişledi.
+- `net/server.py` + `game/world_store.py`: kasa satın alma sadece o kasanın yanında (+1m tolerans), count=3 desteği, `unlock_gate` (1M düşer, kalıcı), gate_unlocked snapshot + save_runtime extra, orman düğümleri respawn zone ile, sunucu hareketi gate_unlocked'a göre.
+- `game/showcase.py` + `app.py`: menüde 4 kasa, yardım metni güncel.
+- Doğrulama: sunucu uçtan uca (kasa yakınlığı, 3x, geçit, kalıcılık, orman clamp), arayüz/orman/geçit/kasa panelleri ekran görüntüleriyle test edildi.
+- Durum: tamamlandı.
+
+## Ekonomi dengeleme + geçit 150K (8. tur)
+- `game/economy.py`: `SELL_FRACTION` nadirliğe göre kasa fiyatının yüzdesi (Normal %8, Nadir %15, Efsanevi %30, Mythic %60). Satış fiyatları: standart 4/8/15, kraliyet 16/30/60, forest 32/60/240/240, çöl 60/112/225/450, orman 120/225/450/900. Beklenen satış getirisi kasa fiyatının ~%10-16'sı; al-sat kâr döngüsü kapandı.
+- `game/layout.py`: `GATE_COST = 150_000`; docstring güncel.
+- `game/play.py`, `net/server.py`, `app.py`: tüm 1.0M metinleri `fmt_int(GATE_COST)` / 150K olarak güncellendi.
+- Durum: tamamlandı.
