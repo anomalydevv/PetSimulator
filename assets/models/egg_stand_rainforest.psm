@@ -1,0 +1,470 @@
+{
+  "format": "PSM",
+  "version": 1,
+  "name": "egg_stand_rainforest",
+  "units": "meters",
+  "palette": {
+    "stone": [
+      150,
+      158,
+      142
+    ],
+    "stone_dark": [
+      96,
+      106,
+      94
+    ],
+    "moss": [
+      86,
+      142,
+      78
+    ],
+    "leaf": [
+      52,
+      118,
+      68
+    ],
+    "leaf_light": [
+      118,
+      182,
+      94
+    ],
+    "wood": [
+      124,
+      84,
+      52
+    ],
+    "wood_dark": [
+      82,
+      54,
+      34
+    ],
+    "flower": [
+      246,
+      110,
+      150
+    ],
+    "flower2": [
+      255,
+      196,
+      72
+    ],
+    "egg": [
+      236,
+      248,
+      220
+    ],
+    "egg_spot": [
+      70,
+      170,
+      150
+    ],
+    "gold": [
+      255,
+      204,
+      90
+    ]
+  },
+  "meshes": {
+    "default": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.98,
+          "height": 0.18,
+          "segments": 14,
+          "pos": [
+            0,
+            0.09,
+            0
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.6,
+            0.2,
+            1.6
+          ],
+          "pos": [
+            0,
+            0.28,
+            0
+          ]
+        },
+        "color": "stone"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.7,
+          "height": 0.16,
+          "segments": 12,
+          "pos": [
+            0,
+            0.46,
+            0
+          ]
+        },
+        "color": "stone"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.48,
+          "height": 0.58,
+          "segments": 12,
+          "pos": [
+            0,
+            0.82,
+            0
+          ]
+        },
+        "color": "wood_dark",
+        "top_radius": 0.44
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.56,
+          "height": 0.06,
+          "segments": 12,
+          "pos": [
+            0,
+            1.01,
+            0
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.54,
+          "height": 0.08,
+          "segments": 12,
+          "pos": [
+            0,
+            1.09,
+            0
+          ]
+        },
+        "color": "moss"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.3,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            0.46,
+            1.18,
+            0.08
+          ]
+        },
+        "color": "leaf",
+        "scale": [
+          1.25,
+          0.22,
+          0.72
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.3,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            -0.46,
+            1.18,
+            0.08
+          ]
+        },
+        "color": "leaf",
+        "scale": [
+          1.25,
+          0.22,
+          0.72
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.26,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            0.0,
+            1.18,
+            -0.34
+          ]
+        },
+        "color": "leaf_light",
+        "scale": [
+          1.1,
+          0.22,
+          0.9
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.34,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            0.64,
+            1.6,
+            0.12
+          ]
+        },
+        "color": "leaf",
+        "scale": [
+          0.5,
+          1.35,
+          0.28
+        ],
+        "rot": [
+          0,
+          0,
+          24
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.34,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            -0.64,
+            1.6,
+            0.12
+          ]
+        },
+        "color": "leaf",
+        "scale": [
+          0.5,
+          1.35,
+          0.28
+        ],
+        "rot": [
+          0,
+          0,
+          -24
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.2,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.74,
+            1.66,
+            0.1
+          ]
+        },
+        "color": "leaf_light",
+        "scale": [
+          0.4,
+          1.3,
+          0.24
+        ],
+        "rot": [
+          0,
+          0,
+          34
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.2,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.74,
+            1.66,
+            0.1
+          ]
+        },
+        "color": "leaf_light",
+        "scale": [
+          0.4,
+          1.3,
+          0.24
+        ],
+        "rot": [
+          0,
+          0,
+          -34
+        ]
+      },
+      {
+        "op": "subtract",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.4,
+          "segments": 12,
+          "stacks": 5,
+          "pos": [
+            0,
+            1.2,
+            0
+          ]
+        },
+        "color": null,
+        "scale": [
+          1.0,
+          0.5,
+          1.0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.46,
+          "segments": 12,
+          "stacks": 6,
+          "pos": [
+            0,
+            1.38,
+            0
+          ]
+        },
+        "color": "egg",
+        "scale": [
+          0.84,
+          1.08,
+          0.84
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.085,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.16,
+            1.6,
+            0.3
+          ]
+        },
+        "color": "egg_spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.08,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.2,
+            1.44,
+            0.28
+          ]
+        },
+        "color": "egg_spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.075,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.04,
+            1.27,
+            0.335
+          ]
+        },
+        "color": "egg_spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.1,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.3,
+            1.24,
+            0.42
+          ]
+        },
+        "color": "flower"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.085,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.3,
+            1.22,
+            0.4
+          ]
+        },
+        "color": "flower2"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.08,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0,
+            0.36,
+            0.82
+          ]
+        },
+        "color": "gold"
+      }
+    ]
+  }
+}
