@@ -1,0 +1,569 @@
+{
+  "format": "PSM",
+  "version": 1,
+  "name": "lobby_platform",
+  "units": "meters",
+  "palette": {
+    "stone": [
+      158,
+      148,
+      136
+    ],
+    "stone_light": [
+      190,
+      180,
+      164
+    ],
+    "stone_dark": [
+      100,
+      94,
+      90
+    ],
+    "stone_warm": [
+      204,
+      178,
+      132
+    ],
+    "gold": [
+      230,
+      170,
+      56
+    ],
+    "gold_dark": [
+      172,
+      118,
+      34
+    ],
+    "carpet_red": [
+      164,
+      64,
+      52
+    ],
+    "carpet_blue": [
+      46,
+      96,
+      170
+    ],
+    "carpet_green": [
+      52,
+      128,
+      88
+    ],
+    "carpet_sand": [
+      208,
+      162,
+      96
+    ],
+    "column": [
+      206,
+      198,
+      184
+    ]
+  },
+  "meshes": {
+    "default": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "box",
+          "size": [
+            28.0,
+            0.55,
+            22.0
+          ],
+          "pos": [
+            0,
+            0.275,
+            0
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            27.2,
+            0.06,
+            21.2
+          ],
+          "pos": [
+            0,
+            0.58,
+            0
+          ]
+        },
+        "color": "stone"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            27.8,
+            0.03,
+            0.3
+          ],
+          "pos": [
+            0,
+            0.6,
+            10.82
+          ]
+        },
+        "color": "gold_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            27.8,
+            0.03,
+            0.3
+          ],
+          "pos": [
+            0,
+            0.6,
+            -10.82
+          ]
+        },
+        "color": "gold_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.03,
+            21.4
+          ],
+          "pos": [
+            13.82,
+            0.6,
+            0
+          ]
+        },
+        "color": "gold_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.03,
+            21.4
+          ],
+          "pos": [
+            -13.82,
+            0.6,
+            0
+          ]
+        },
+        "color": "gold_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.4,
+            0.018,
+            14.1
+          ],
+          "pos": [
+            -9.6,
+            0.619,
+            1.15
+          ]
+        },
+        "color": "carpet_sand"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.4,
+            0.018,
+            14.1
+          ],
+          "pos": [
+            -3.2,
+            0.619,
+            1.15
+          ]
+        },
+        "color": "carpet_green"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.4,
+            0.018,
+            14.1
+          ],
+          "pos": [
+            3.2,
+            0.619,
+            1.15
+          ]
+        },
+        "color": "carpet_blue"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.4,
+            0.018,
+            14.1
+          ],
+          "pos": [
+            9.6,
+            0.619,
+            1.15
+          ]
+        },
+        "color": "carpet_red"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.019,
+            14.1
+          ],
+          "pos": [
+            -9.6,
+            0.6205,
+            1.15
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.019,
+            14.1
+          ],
+          "pos": [
+            -3.2,
+            0.6205,
+            1.15
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.019,
+            14.1
+          ],
+          "pos": [
+            3.2,
+            0.6205,
+            1.15
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.019,
+            14.1
+          ],
+          "pos": [
+            9.6,
+            0.6205,
+            1.15
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.3,
+            0.34,
+            1.3
+          ],
+          "pos": [
+            12.6,
+            0.78,
+            -9.2
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.34,
+          "height": 3.8,
+          "segments": 10,
+          "pos": [
+            12.6,
+            2.85,
+            -9.2
+          ]
+        },
+        "color": "column"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.12,
+            0.28,
+            1.12
+          ],
+          "pos": [
+            12.6,
+            4.89,
+            -9.2
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.3,
+            0.34,
+            1.3
+          ],
+          "pos": [
+            -12.6,
+            0.78,
+            -9.2
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.34,
+          "height": 3.8,
+          "segments": 10,
+          "pos": [
+            -12.6,
+            2.85,
+            -9.2
+          ]
+        },
+        "color": "column"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.12,
+            0.28,
+            1.12
+          ],
+          "pos": [
+            -12.6,
+            4.89,
+            -9.2
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.3,
+            0.34,
+            1.3
+          ],
+          "pos": [
+            12.6,
+            0.78,
+            9.2
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.34,
+          "height": 3.8,
+          "segments": 10,
+          "pos": [
+            12.6,
+            2.85,
+            9.2
+          ]
+        },
+        "color": "column"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.12,
+            0.28,
+            1.12
+          ],
+          "pos": [
+            12.6,
+            4.89,
+            9.2
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.3,
+            0.34,
+            1.3
+          ],
+          "pos": [
+            -12.6,
+            0.78,
+            9.2
+          ]
+        },
+        "color": "stone_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.34,
+          "height": 3.8,
+          "segments": 10,
+          "pos": [
+            -12.6,
+            2.85,
+            9.2
+          ]
+        },
+        "color": "column"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.12,
+            0.28,
+            1.12
+          ],
+          "pos": [
+            -12.6,
+            4.89,
+            9.2
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            18.0,
+            0.5,
+            0.48
+          ],
+          "pos": [
+            0,
+            0.25,
+            11.24
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            18.0,
+            0.38,
+            0.48
+          ],
+          "pos": [
+            0,
+            0.19,
+            11.72
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            18.0,
+            0.26,
+            0.48
+          ],
+          "pos": [
+            0,
+            0.13,
+            12.2
+          ]
+        },
+        "color": "stone_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            18.0,
+            0.14,
+            0.48
+          ],
+          "pos": [
+            0,
+            0.07,
+            12.68
+          ]
+        },
+        "color": "stone_light"
+      }
+    ]
+  }
+}
