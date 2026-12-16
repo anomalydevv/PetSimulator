@@ -1,0 +1,762 @@
+# -*- coding: utf-8 -*-
+"""PetSimulator yetkili oyun sunucusu (host tarafında çalışır).
+
+Sunucu tüm ekonomi, altın, yumurta, pet ve kimlik kararlarını verir.
+İstemciler yalnızca niyet gönderir (hareket, kazma, yumurta, pet takma);
+hiçbir istemci mesajına güvenilerek altın/pet verilmez.
+"""
+from __future__ import annotations
+
+import json
+import math
+import queue
+import random
+import socket
+import threading
+import time
+
+from config import (
+    AUTOSAVE_SECONDS,
+    CLICK_BASE,
+    EGG_COST,
+    HNET_TCP_PORT,
+    HNET_TCP_PORT_TRIES,
+    MAX_EQUIPPED,
+    MAX_PLAYERS,
+    MINE_COOLDOWN,
+    MINE_REACH,
+    PET_ATTACK_INTERVAL,
+    RESPAWN_SECONDS,
+    SNAPSHOT_HZ,
+)
+from game import economy, layout
+from game.world_store import sanitize_name
+from hnet.logging_system import log
+
+MAX_LINE_BUFFER = 262144
+MAX_INBOX_PER_UPDATE = 400
+
+
+class ClientConn:
+    __slots__ = ("id", "sock", "addr", "ip", "send_lock", "pid", "alive", "name", "disconnect_queued")
+
+    def __init__(self, cid: int, sock: socket.socket, addr):
+        self.id = cid
+        self.sock = sock
+        self.addr = addr
+        self.ip = str(addr[0]) if addr else "0.0.0.0"
+        self.send_lock = threading.Lock()
+        self.pid: str | None = None
+        self.alive = True
+        self.name = ""
+        self.disconnect_queued = False
+
+
+class GameServer:
+    def __init__(self, store, world_id: str, discovery=None, host_name: str = ""):
+        self.store = store
+        self.world_id = world_id
+        self.discovery = discovery
+        self.host_name = sanitize_name(host_name, "Host", 16)
+        world = store.load_world(world_id)
+        if world is None:
+            raise FileNotFoundError(f"Dünya bulunamadı: {world_id}")
+        self.world = world
+        self.world_name = str(world.get("name", "Dünya"))
+        self.seed = int(world.get("seed", 1) or 1)
+        self.lock = threading.RLock()
+        self._inbox: queue.Queue = queue.Queue()
+        self._clients: dict[int, ClientConn] = {}
+        self._players: dict[str, dict] = {}
+        self._next_conn = 1
+        self._next_pid = 1
+        self._seq = 0
+        self._listener: socket.socket | None = None
+        self._accept_thread: threading.Thread | None = None
+        self.port = 0
+        self.running = False
+        self.started_at = time.time()
+        self._last_snapshot = 0.0
+        self._last_autosave = 0.0
+        self._dirty = True
+        self._last_roster_count = -1
+        self._rng_game = random.Random()
+        self._rng_respawn = random.Random(int(self.seed) * 2654435761 + 97)
+
+        now = time.time()
+        normalized = layout.normalize_saved_gold(world.get("gold"), self.seed)
+        self._nodes: dict[str, dict] = {}
+        for item in normalized:
+            node = dict(item)
+            node["active"] = int(item.get("amount", 0)) > 0
+            node["respawn_at"] = None if node["active"] else now + RESPAWN_SECONDS
+            self._nodes[node["id"]] = node
+        self.gate_unlocked = bool(world.get("gate_unlocked", False))
+
+    # ------------------------------------------------------------- başlat / durdur
+    def start(self, preferred_port: int = HNET_TCP_PORT, tries: int = HNET_TCP_PORT_TRIES) -> int:
+        listener = None
+        last_exc: OSError | None = None
+        candidates = list(range(preferred_port, preferred_port + tries)) + [0]
+        for port in candidates:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                sock.bind(("", port))
+                sock.listen(16)
+                listener = sock
+                self.port = sock.getsockname()[1]
+                break
+            except OSError as exc:
+                last_exc = exc
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+        if listener is None:
+            raise OSError(f"TCP portu açılamadı: {last_exc}")
+        self._listener = listener
+        self.running = True
+        self._accept_thread = threading.Thread(target=self._accept_loop, name="HNet-Accept", daemon=True)
+        self._accept_thread.start()
+        log("INFO", f"HydrogenNET sunucusu açıldı: '{self.world_name}' TCP {self.port} "
+                    f"(dünya {self.world_id}, tohum {self.seed}).")
+        if self.discovery is not None:
+            self.discovery.set_hosting(self._hosting_info())
+        self._persist(force=True)
+        return self.port
+
+    def stop(self) -> None:
+        if not self.running and self._listener is None:
+            return
+        self.running = False
+        self._persist(force=True)
+        if self.discovery is not None:
+            self.discovery.clear_hosting()
+        listener, self._listener = self._listener, None
+        if listener is not None:
+            try:
+                listener.close()
+            except OSError:
+                pass
+        with self.lock:
+            conns = list(self._clients.values())
+        for conn in conns:
+            self._close_conn(conn, notify=True)
+        if self._accept_thread is not None:
+            self._accept_thread.join(timeout=0.8)
+            self._accept_thread = None
+        log("INFO", f"HydrogenNET sunucusu durduruldu: '{self.world_name}'.")
+
+    def _hosting_info(self) -> dict:
+        disc = self.discovery
+        return {
+            "instance": disc.instance if disc is not None else "",
+            "ip": disc.ip if disc is not None else "127.0.0.1",
+            "world": self.world_name,
+            "world_id": self.world_id,
+            "host_name": self.host_name,
+            "port": self.port,
+            "players": len(self._players),
+            "max_players": MAX_PLAYERS,
+        }
+
+    # ------------------------------------------------------------- ağ kabul / okuma
+    def _accept_loop(self) -> None:
+        while self.running:
+            listener = self._listener
+            if listener is None:
+                break
+            try:
+                sock, addr = listener.accept()
+            except OSError:
+                if not self.running:
+                    break
+                time.sleep(0.05)
+                continue
+            try:
+                sock.settimeout(None)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+            with self.lock:
+                cid = self._next_conn
+                self._next_conn += 1
+                conn = ClientConn(cid, sock, addr)
+                self._clients[cid] = conn
+            log("DEBUG", f"TCP bağlantısı kabul edildi: {conn.ip}:{addr[1] if addr else 0} (bağlantı {cid}).")
+            threading.Thread(target=self._reader_loop, args=(conn,), name=f"HNet-Read-{cid}", daemon=True).start()
+
+    def _reader_loop(self, conn: ClientConn) -> None:
+        buf = b""
+        reason = "Bağlantı kapandı."
+        try:
+            while conn.alive and self.running:
+                try:
+                    chunk = conn.sock.recv(4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > MAX_LINE_BUFFER:
+                    reason = "Mesaj tamponu sınırı aşıldı."
+                    break
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if not line.strip():
+                        continue
+                    try:
+                        msg = json.loads(line.decode("utf-8"))
+                    except (ValueError, UnicodeDecodeError):
+                        continue
+                    if isinstance(msg, dict):
+                        self._inbox.put(("msg", conn.id, msg))
+        finally:
+            if not conn.disconnect_queued:
+                conn.disconnect_queued = True
+                self._inbox.put(("disconnect", conn.id, reason))
+
+    def _send(self, conn: ClientConn, obj: dict) -> bool:
+        if not conn.alive:
+            return False
+        try:
+            raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+            with conn.send_lock:
+                conn.sock.sendall(raw)
+            return True
+        except OSError:
+            conn.alive = False
+            if not conn.disconnect_queued:
+                conn.disconnect_queued = True
+                self._inbox.put(("disconnect", conn.id, "Gönderim hatası."))
+            return False
+
+    def _broadcast(self, obj: dict, exclude_conn: int | None = None) -> None:
+        with self.lock:
+            conns = [c for c in self._clients.values() if c.pid is not None and c.id != exclude_conn]
+        for conn in conns:
+            self._send(conn, obj)
+
+    def _close_conn(self, conn: ClientConn, notify: bool = False) -> None:
+        if notify and conn.alive:
+            try:
+                self._send(conn, {"t": "error", "code": "closed", "text": "Sunucu kapatıldı."})
+            except Exception:
+                pass
+        conn.alive = False
+        try:
+            conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            conn.sock.close()
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------- güncelleme döngüsü
+    def update(self, dt: float | None = None) -> None:
+        if not self.running:
+            return
+        now = time.time()
+        processed = 0
+        while processed < MAX_INBOX_PER_UPDATE:
+            try:
+                kind, cid, payload = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+            processed += 1
+            if kind == "msg":
+                with self.lock:
+                    conn = self._clients.get(cid)
+                if conn is not None and conn.alive:
+                    self._handle_message(conn, payload, now)
+            elif kind == "disconnect":
+                with self.lock:
+                    conn = self._clients.pop(cid, None)
+                if conn is not None:
+                    self._on_disconnect(conn, str(payload))
+        if not self.running:
+            return
+        if self._process_respawns(now):
+            self._dirty = True
+        if self._process_pet_attacks(now):
+            self._dirty = True
+        roster = len(self._players)
+        if roster != self._last_roster_count:
+            self._last_roster_count = roster
+            if self.discovery is not None:
+                self.discovery.update_hosting(players=roster)
+        if self._players and now - self._last_snapshot >= 1.0 / SNAPSHOT_HZ:
+            self._last_snapshot = now
+            snap = self._build_snapshot(now)
+            self._broadcast(snap)
+        if self._dirty and now - self._last_autosave >= AUTOSAVE_SECONDS:
+            self._persist(force=False)
+
+    # ------------------------------------------------------------- mesaj işleme
+    def _handle_message(self, conn: ClientConn, msg: dict, now: float) -> None:
+        kind = msg.get("t")
+        if kind == "hello":
+            self._on_hello(conn, msg, now)
+            return
+        with self.lock:
+            player = self._players.get(conn.pid) if conn.pid else None
+        if player is None:
+            return
+        if kind == "move":
+            self._on_move(player, msg, now)
+        elif kind == "mine":
+            self._on_mine(player, msg, now)
+        elif kind == "buy_egg":
+            self._on_buy_egg(player, msg, now)
+        elif kind == "equip":
+            self._on_equip(player, msg, now)
+        elif kind == "unequip":
+            self._on_unequip(player, msg, now)
+        elif kind == "sell":
+            self._on_sell(player, msg, now)
+        elif kind == "unlock_gate":
+            self._on_unlock_gate(player, now)
+        elif kind == "bye":
+            try:
+                conn.sock.close()
+            except OSError:
+                pass
+
+    def _on_hello(self, conn: ClientConn, msg: dict, now: float) -> None:
+        if conn.pid is not None:
+            return
+        requested = sanitize_name(msg.get("name"), "Oyuncu", 16)
+        with self.lock:
+            if len(self._players) >= MAX_PLAYERS:
+                self._send(conn, {"t": "error", "code": "full",
+                                  "text": f"Dünya dolu ({MAX_PLAYERS} oyuncu)."})
+                self._close_conn(conn)
+                return
+            try:
+                ident = self.store.resolve_identity(self.world_id, conn.ip, requested)
+            except Exception as exc:
+                log("ERROR", f"Kimlik çözümlenemedi ({conn.ip}): {exc}")
+                self._send(conn, {"t": "error", "code": "no_world", "text": "Dünya artık mevcut değil."})
+                self._close_conn(conn)
+                return
+            pid = f"p{self._next_pid:03d}"
+            self._next_pid += 1
+            slot = len(self._players)
+            angle = slot * 2.39996
+            offset_r = 0.0 if slot == 0 else 1.3 + 0.3 * (slot % 3)
+            x = layout.SPAWN_X + math.cos(angle) * offset_r
+            z = layout.SPAWN_Z + math.sin(angle) * 0.8
+            x, z = layout.resolve_player_position(x, z, bool(self.gate_unlocked))
+            player = {
+                "id": pid, "conn_id": conn.id, "ip": conn.ip,
+                "name": ident["name"], "returning": ident["returning"],
+                "gold": int(ident["gold"]), "pets": [dict(p) for p in ident["pets"]],
+                "equipped": list(ident["equipped"]), "next_pet_id": int(ident["next_pet_id"]),
+                "color": int(ident["color"]) % 4,
+                "x": x, "y": layout.ground_height(x, z), "z": z, "yaw": layout.SPAWN_YAW,
+                "moving": False, "last_move": now, "last_mine": 0.0, "joined": now,
+                "target": None, "pet_next": 0.0,
+            }
+            self._players[pid] = player
+            conn.pid = pid
+            conn.name = ident["name"]
+            if pid == "p001":
+                self.host_name = ident["name"]
+                if self.discovery is not None:
+                    self.discovery.update_hosting(host_name=self.host_name)
+            self._dirty = True
+        welcome = {
+            "t": "welcome", "protocol": 1, "player_id": pid, "name": ident["name"],
+            "returning": bool(ident["returning"]), "color": int(ident["color"]) % 4,
+            "world": {"id": self.world_id, "name": self.world_name, "seed": self.seed},
+                "config": {
+                "click_base": CLICK_BASE, "egg_cost": EGG_COST, "max_equipped": MAX_EQUIPPED,
+                "max_players": MAX_PLAYERS, "respawn_seconds": RESPAWN_SECONDS,
+                "pet_attack_interval": PET_ATTACK_INTERVAL,
+                "gate_cost": layout.GATE_COST,
+                "crates": economy.crate_infos(),
+                "egg_odds": economy.egg_odds(),
+                "pets": {k: {kk: vv for kk, vv in v.items() if kk != "palette"} for k, v in economy.PETS.items()},
+                "lobby": {"x": layout.LOBBY_X, "z": layout.LOBBY_Z, "y": layout.LOBBY_Y,
+                          "radius": layout.LOBBY_RADIUS, "egg_x": layout.EGG_STATION_X,
+                          "egg_z": layout.EGG_STATION_Z, "egg_radius": layout.EGG_INTERACT_RADIUS},
+            },
+        }
+        self._send(conn, welcome)
+        self._send(conn, self._build_snapshot(now))
+        self._broadcast({"t": "toast", "kind": "join", "text": f"{ident['name']} dünyaya katıldı."},
+                        exclude_conn=conn.id)
+        log("INFO", f"Oyuncu katıldı: '{ident['name']}' ({conn.ip}) -> {pid} | "
+                    f"{'kayıtlı IP, isim korundu' if ident['returning'] else 'yeni oyuncu kaydı'} | "
+                    f"altın={ident['gold']} pet={len(ident['pets'])}.")
+
+    def _on_move(self, player: dict, msg: dict, now: float) -> None:
+        try:
+            nx = float(msg.get("x"))
+            nz = float(msg.get("z"))
+            yaw = float(msg.get("yaw", player["yaw"]))
+        except (TypeError, ValueError):
+            return
+        if not (math.isfinite(nx) and math.isfinite(nz) and math.isfinite(yaw)):
+            return
+        nx, nz = layout.resolve_player_position(nx, nz, bool(self.gate_unlocked))
+        dt = max(0.02, min(0.5, now - player.get("last_move", now)))
+        allowed = 10.5 * dt + 0.9
+        dx, dz = nx - player["x"], nz - player["z"]
+        dist = math.hypot(dx, dz)
+        if dist > allowed and dist > 1e-6:
+            # Hız sınırı: hedefe doğru yalnızca izin verilen kadar ilerle
+            nx, nz = layout.resolve_player_position(player["x"] + dx / dist * allowed,
+                                                     player["z"] + dz / dist * allowed,
+                                                     bool(self.gate_unlocked))
+            moved = allowed
+        else:
+            moved = dist
+        player["x"], player["z"] = nx, nz
+        player["y"] = layout.ground_height(nx, nz)
+        player["yaw"] = yaw % 360.0
+        player["moving"] = bool(msg.get("moving", moved > 0.005))
+        player["last_move"] = now
+
+    def _on_mine(self, player: dict, msg: dict, now: float) -> None:
+        if now - player.get("last_mine", 0.0) < MINE_COOLDOWN:
+            return
+        node_id = str(msg.get("node", ""))
+        with self.lock:
+            node = self._nodes.get(node_id)
+            if node is None or not node.get("active") or int(node.get("amount", 0)) <= 0:
+                return
+            dist = math.hypot(player["x"] - float(node["x"]), player["z"] - float(node["z"]))
+            if dist > MINE_REACH + 0.9:
+                self._send_to_player(player, {"t": "mine_fail", "code": "far",
+                                              "text": "Altın yığınına biraz daha yaklaş."})
+                player["last_mine"] = now
+                return
+            gain_full = economy.click_gain(player["pets"], player["equipped"])
+            applied = min(int(gain_full), int(node["amount"]))
+            node["amount"] = int(node["amount"]) - applied
+            player["gold"] = int(player["gold"]) + applied
+            player["last_mine"] = now
+            depleted = node["amount"] <= 0
+            if depleted:
+                node["amount"] = 0
+                node["active"] = False
+                node["respawn_at"] = now + RESPAWN_SECONDS
+                player["target"] = None
+                player["pet_next"] = 0.0
+            else:
+                # Tıklanan altın, takılı petlerin otomatik saldırı hedefi olur.
+                if player.get("target") != node_id:
+                    player["target"] = node_id
+                    player["pet_next"] = now + PET_ATTACK_INTERVAL
+            self._dirty = True
+            result = {
+                "t": "mine_ok", "node": node_id, "amount": applied, "gain": gain_full,
+                "remaining": node["amount"], "gold": player["gold"], "depleted": depleted,
+                "respawn": RESPAWN_SECONDS if depleted else 0, "x": node["x"], "z": node["z"],
+                "name": node["name"], "target": player.get("target"),
+            }
+        self._send_to_player(player, result)
+        if depleted:
+            log("INFO", f"Altın tükendi: {node['name']} ({node_id}) -> '{player['name']}' tarafından; "
+                        f"{RESPAWN_SECONDS:.0f} sn sonra farklı yerde çıkacak.")
+
+    def _process_pet_attacks(self, now: float) -> bool:
+        """Takılı petler, oyuncunun tıkladığı altına 0.7 sn'de bir birlikte vurur.
+
+        Oyuncu altından uzaklaşırsa hedef temizlenir; petler saldırıyı bırakıp
+        oyuncuyu takip etmeye devam eder.
+        """
+        changed = False
+        deliveries: list[tuple[dict, dict]] = []
+        depleted_logs: list[str] = []
+        with self.lock:
+            for player in self._players.values():
+                target = player.get("target")
+                if not target:
+                    continue
+                node = self._nodes.get(str(target))
+                if node is None or not node.get("active") or int(node.get("amount", 0)) <= 0:
+                    player["target"] = None
+                    player["pet_next"] = 0.0
+                    continue
+                dist = math.hypot(player["x"] - float(node["x"]), player["z"] - float(node["z"]))
+                if dist > MINE_REACH + 0.9:
+                    player["target"] = None
+                    player["pet_next"] = 0.0
+                    continue
+                equipped = list(player.get("equipped") or [])[:MAX_EQUIPPED]
+                if not equipped:
+                    continue
+                if now < float(player.get("pet_next", 0.0)):
+                    continue
+                total = economy.equipped_bonus(player["pets"], equipped)
+                if total <= 0:
+                    continue
+                applied = min(int(total), int(node["amount"]))
+                if applied <= 0:
+                    continue
+                node["amount"] = int(node["amount"]) - applied
+                player["gold"] = int(player["gold"]) + applied
+                player["pet_next"] = now + PET_ATTACK_INTERVAL
+                changed = True
+                depleted = node["amount"] <= 0
+                if depleted:
+                    node["amount"] = 0
+                    node["active"] = False
+                    node["respawn_at"] = now + RESPAWN_SECONDS
+                    player["target"] = None
+                    player["pet_next"] = 0.0
+                    depleted_logs.append(
+                        f"Altın tükeniyor: {node['name']} ({node['id']}) -> '{player['name']}' petleri; "
+                        f"yeniden çıkış {RESPAWN_SECONDS:.0f} sn.")
+                deliveries.append((player, {
+                    "t": "pet_hit", "node": node["id"], "amount": applied, "total": total,
+                    "gold": player["gold"], "remaining": node["amount"], "depleted": depleted,
+                    "respawn": RESPAWN_SECONDS if depleted else 0, "x": node["x"], "z": node["z"],
+                    "name": node["name"], "pet_count": len(equipped),
+                }))
+        for player, event in deliveries:
+            self._send_to_player(player, event)
+        for line in depleted_logs:
+            log("INFO", line)
+        return changed
+
+    def _on_buy_egg(self, player: dict, msg: dict, now: float) -> None:
+        crate_id = str(msg.get("crate") or "standart")
+        if crate_id not in economy.CRATES:
+            crate_id = "standart"
+        try:
+            count = int(msg.get("count", 1) or 1)
+        except (TypeError, ValueError):
+            count = 1
+        count = max(1, min(3, count))
+        crate = economy.CRATES[crate_id]
+        cost = int(crate["cost"])
+        total_cost = cost * count
+        results: list[tuple[dict, str]] = []
+        with self.lock:
+            if not layout.near_egg_crate(player["x"], player["z"], crate_id, layout.EGG_CRATE_REACH + 1.0):
+                self._send_to_player(player, {"t": "action_err", "action": "buy_egg", "code": "far",
+                                              "text": f"{crate['name']} için kasanın yanına yaklaş."})
+                return
+            if int(player["gold"]) < total_cost:
+                self._send_to_player(player, {"t": "action_err", "action": "buy_egg", "code": "poor",
+                                              "text": f"Yetersiz altın. {crate['name']} için {cost} altın gerekli."})
+                return
+            for _ in range(count):
+                player["gold"] = int(player["gold"]) - cost
+                roll = economy.roll_egg(crate_id, self._rng_game)
+                pet = economy.make_pet(roll["pet_id"], int(player["next_pet_id"]))
+                player["next_pet_id"] = int(player["next_pet_id"]) + 1
+                player["pets"].append(pet)
+                auto = len(player["equipped"]) < MAX_EQUIPPED
+                if auto:
+                    player["equipped"].append(pet["uid"])
+                result = {
+                    "t": "egg_result", "pet": dict(pet), "name": pet["name"], "rarity": pet["rarity"],
+                    "rarity_name": roll["rarity_name"], "bonus": pet["bonus"], "auto_equipped": auto,
+                    "equipped": list(player["equipped"]), "gold": player["gold"],
+                    "crate": crate_id, "crate_name": crate["name"], "cost": cost,
+                    "total_pets": len(player["pets"]),
+                    "click_gain": economy.click_gain(player["pets"], player["equipped"]),
+                }
+                line = (f"Yumurta açıldı ({crate['name']}): '{player['name']}' -> {pet['name']} "
+                        f"[{roll['rarity_name']}, +{pet['bonus']}] | kalan altın={player['gold']} | "
+                        f"{'otomatik takıldı' if auto else 'envantere eklendi'}.")
+                results.append((result, line))
+            self._dirty = True
+        for result, line in results:
+            self._send_to_player(player, result)
+            log("INFO", line)
+
+    def _on_unlock_gate(self, player: dict, now: float) -> None:
+        with self.lock:
+            if self.gate_unlocked:
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_gate", "code": "open",
+                                              "text": "Geçit zaten açık."})
+                return
+            if not layout.near_gate(player["x"], player["z"]):
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_gate", "code": "far",
+                                              "text": "Geçide biraz daha yaklaş."})
+                return
+            if int(player["gold"]) < layout.GATE_COST:
+                need = f"{layout.GATE_COST // 1000}K"
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_gate", "code": "poor",
+                                              "text": f"Yetersiz altın. Geçit için {need} altın gerekli."})
+                return
+            player["gold"] = int(player["gold"]) - layout.GATE_COST
+            self.gate_unlocked = True
+            self._dirty = True
+            result = {"t": "gate_unlocked", "ok": True, "gold": int(player["gold"]), "cost": layout.GATE_COST}
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        self._broadcast({"t": "toast", "kind": "ok",
+                         "text": f"{name} geçidi açtı! Orman bölgesine yol açıldı."})
+        log("INFO", f"Geçit açıldı: '{name}' {layout.GATE_COST} altın ödedi; orman bölgesi erişilebilir.")
+
+    def _on_equip(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            ok, text = economy.equip_pet(player["pets"], player["equipped"], str(msg.get("pet", "")))
+            equipped = list(player["equipped"])
+            gain = economy.click_gain(player["pets"], equipped)
+            if ok:
+                self._dirty = True
+        self._send_to_player(player, {"t": "pets_updated", "ok": ok, "text": text,
+                                      "action": "equip", "equipped": equipped, "click_gain": gain})
+
+    def _on_unequip(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            ok, text = economy.unequip_pet(player["equipped"], str(msg.get("pet", "")))
+            equipped = list(player["equipped"])
+            gain = economy.click_gain(player["pets"], equipped)
+            if ok:
+                self._dirty = True
+        self._send_to_player(player, {"t": "pets_updated", "ok": ok, "text": text,
+                                      "action": "unequip", "equipped": equipped, "click_gain": gain})
+
+    def _on_sell(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            ok, text, price, pet = economy.sell_pet(player["pets"], player["equipped"],
+                                                    str(msg.get("pet", "")))
+            if ok:
+                player["gold"] = int(player["gold"]) + int(price)
+                self._dirty = True
+            result = {"t": "pets_updated", "ok": ok, "text": text, "action": "sell",
+                      "price": int(price), "gold": int(player["gold"]),
+                      "equipped": list(player["equipped"]), "pet_uid": str(msg.get("pet", ""))}
+        self._send_to_player(player, result)
+        if ok:
+            log("INFO", f"Pet satıldı: '{player['name']}' -> {pet.get('name', 'Pet')} "
+                        f"(+{price} altın, kalan altın={player['gold']}).")
+
+    def _send_to_player(self, player: dict, obj: dict) -> None:
+        with self.lock:
+            conn = self._clients.get(player.get("conn_id"))
+        if conn is not None:
+            self._send(conn, obj)
+
+    # ------------------------------------------------------------- altın yeniden doğuşu
+    def _process_respawns(self, now: float) -> bool:
+        changed = False
+        with self.lock:
+            due = [n for n in self._nodes.values() if not n.get("active") and (n.get("respawn_at") or 0) <= now]
+            if not due:
+                return False
+            occupied = [(float(n["x"]), float(n["z"])) for n in self._nodes.values() if n.get("active")]
+            for node in due:
+                old = (float(node["x"]), float(node["z"]))
+                new_x, new_z = layout.pick_gold_position(self._rng_respawn, occupied, avoid=old,
+                                                         zone=str(node.get("zone", "main")))
+                occupied.append((new_x, new_z))
+                node["x"], node["z"] = new_x, new_z
+                node["rot"] = round(self._rng_respawn.uniform(0.0, 360.0), 1)
+                node["amount"] = int(node["capacity"])
+                node["active"] = True
+                node["respawn_at"] = None
+                changed = True
+                self._broadcast({
+                    "t": "gold_spawn",
+                    "node": {"id": node["id"], "kind": node["kind"], "tier": node["tier"],
+                             "name": node["name"], "capacity": node["capacity"],
+                             "amount": node["amount"], "x": node["x"], "z": node["z"],
+                             "rot": node["rot"]},
+                })
+                log("INFO", f"Altın yeniden çıktı: {node['name']} ({node['id']}) yeni konum "
+                            f"({node['x']:.1f}, {node['z']:.1f}), {node['amount']} altın.")
+        return changed
+
+    # ------------------------------------------------------------- anlık görüntü / kayıt
+    def _build_snapshot(self, now: float) -> dict:
+        with self.lock:
+            self._seq += 1
+            players = []
+            for p in self._players.values():
+                players.append({
+                    "id": p["id"], "name": p["name"], "gold": int(p["gold"]),
+                    "x": round(p["x"], 3), "y": round(p["y"], 3), "z": round(p["z"], 3),
+                    "yaw": round(p["yaw"], 1), "color": int(p["color"]), "moving": bool(p["moving"]),
+                    "equipped": list(p["equipped"]), "target": p.get("target"),
+                    "pets": [{"uid": pet["uid"], "name": pet["name"], "rarity": pet["rarity"],
+                              "model": pet.get("model") or economy.pet_def(pet.get("pet_id", "")).get("model", "cat"),
+                              "bonus": pet["bonus"], "pet_id": pet.get("pet_id", "")} for pet in p["pets"]],
+                })
+            gold = []
+            pending_times = []
+            for node in self._nodes.values():
+                if node.get("active"):
+                    gold.append({
+                        "id": node["id"], "kind": node["kind"], "tier": int(node["tier"]),
+                        "name": node["name"], "capacity": int(node["capacity"]),
+                        "amount": int(node["amount"]), "x": round(float(node["x"]), 2),
+                        "z": round(float(node["z"]), 2), "rot": float(node.get("rot", 0.0)),
+                    })
+                else:
+                    pending_times.append(max(0.0, (node.get("respawn_at") or now) - now))
+            return {
+                "t": "snapshot", "seq": self._seq, "time": round(now, 3),
+                "world": {"id": self.world_id, "name": self.world_name, "players": len(players),
+                          "max_players": MAX_PLAYERS, "gate_unlocked": bool(self.gate_unlocked),
+                          "gate_cost": layout.GATE_COST},
+                "players": players, "gold": gold,
+                "respawn_count": len(pending_times),
+                "next_respawn_in": round(min(pending_times), 1) if pending_times else None,
+            }
+
+    def _gold_records(self) -> list[dict]:
+        records = []
+        for node in self._nodes.values():
+            records.append({
+                "id": node["id"], "amount": int(node["amount"]) if node.get("active") else 0,
+                "x": round(float(node["x"]), 2), "z": round(float(node["z"]), 2),
+                "rot": round(float(node.get("rot", 0.0)), 1),
+            })
+        return records
+
+    def _persist(self, force: bool = False) -> None:
+        if not self._dirty and not force:
+            return
+        with self.lock:
+            runtime = [dict(p) for p in self._players.values()]
+            gold = self._gold_records()
+        ok = self.store.save_runtime(self.world_id, runtime, gold, extra={"gate_unlocked": bool(self.gate_unlocked)})
+        if ok:
+            self._dirty = False
+            self._last_autosave = time.time()
+
+    def _on_disconnect(self, conn: ClientConn, reason: str) -> None:
+        conn.alive = False
+        try:
+            conn.sock.close()
+        except OSError:
+            pass
+        player = None
+        with self.lock:
+            if conn.pid is not None:
+                player = self._players.get(conn.pid)
+        if player is None:
+            log("DEBUG", f"Kayıtsız bağlantı kapandı: {conn.ip} ({reason}).")
+            return
+        # Oyuncu hâlâ çalışma zamanı listesindeyken kaydet, sonra listeden çıkar.
+        self._dirty = True
+        self._persist(force=True)
+        with self.lock:
+            self._players.pop(conn.pid, None)
+        self._broadcast({"t": "toast", "kind": "leave", "text": f"{player['name']} dünyadan ayrıldı."})
+        log("INFO", f"Oyuncu ayrıldı: '{player['name']}' ({conn.ip}) | altın={player['gold']} "
+                    f"pet={len(player['pets'])} | kayıt güncellendi.")
+
+    # ------------------------------------------------------------- test / hata ayıklama
+    def debug_state(self) -> dict:
+        with self.lock:
+            return {
+                "players": {pid: {"name": p["name"], "gold": p["gold"], "ip": p["ip"],
+                                  "equipped": list(p["equipped"]), "pets": len(p["pets"])}
+                            for pid, p in self._players.items()},
+                "gold_active": sum(1 for n in self._nodes.values() if n.get("active")),
+                "gold_total": sum(int(n["amount"]) for n in self._nodes.values() if n.get("active")),
+                "pending": sum(1 for n in self._nodes.values() if not n.get("active")),
+            }
