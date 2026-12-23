@@ -954,6 +954,263 @@ def _dragon_spec() -> dict:
     return psm.new_spec("dragon", DRAGON_PALETTES["mythic"], {"body": body, "head": head, "tail": tail})
 
 
+# --------------------------------------------------------------------------- buz dünyası petleri
+PENGUIN_PALETTES = {
+    "common": {
+        "name": "Penguen", "fur": [44, 62, 92], "fur_light": [214, 238, 250],
+        "fur_dark": [30, 44, 68], "belly": [248, 252, 255], "eye": [24, 22, 26],
+        "nose": [248, 158, 44], "white": [255, 255, 255], "wing": [36, 52, 80],
+    },
+    "mythic": {
+        "name": "Ayaz Pengueni", "fur": [96, 176, 240], "fur_light": [196, 240, 255],
+        "fur_dark": [60, 120, 200], "belly": [250, 254, 255], "eye": [20, 40, 70],
+        "nose": [255, 180, 60], "white": [255, 255, 255], "wing": [80, 150, 225],
+    },
+}
+
+
+def _penguin_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.34, [0, 0.46, 0], segments=12, stacks=6, scale=[0.78, 1.08, 0.88]),
+        _sph("add", "belly", 0.25, [0, 0.42, 0.17], segments=10, stacks=5, scale=[0.72, 0.98, 0.62]),
+        _sph("add", "wing", 0.20, [0.28, 0.52, -0.02], segments=8, stacks=4, scale=[0.28, 0.95, 0.72], rot=[0, 0, -14]),
+        _sph("add", "wing", 0.20, [-0.28, 0.52, -0.02], segments=8, stacks=4, scale=[0.28, 0.95, 0.72], rot=[0, 0, 14]),
+        _box("add", "nose", [0.16, 0.045, 0.24], [0.13, 0.03, 0.12]),
+        _box("add", "nose", [0.16, 0.045, 0.24], [-0.13, 0.03, 0.12]),
+        _sph("add", "fur_light", 0.09, [0, 0.80, 0.05], segments=7, stacks=3, scale=[1.2, 0.5, 0.8]),
+    ]
+    head = [
+        _sph("base", "fur", 0.26, [0, 0, 0], segments=12, stacks=6),
+        _sph("add", "belly", 0.18, [0, -0.03, 0.13], segments=10, stacks=5, scale=[0.85, 0.78, 0.55]),
+        _cyl("add", "nose", 0.075, 0.20, [0, -0.01, 0.28], segments=8, top_radius=0.012, rot=[90, 0, 0]),
+        _sph("add", "eye", 0.052, [0.11, 0.05, 0.21], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "eye", 0.052, [-0.11, 0.05, 0.21], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "white", 0.016, [0.095, 0.025, 0.245], segments=5, stacks=3),
+        _sph("add", "white", 0.016, [-0.125, 0.025, 0.245], segments=5, stacks=3),
+        _sph("add", "fur_light", 0.07, [0.15, 0.20, 0.02], segments=6, stacks=3, scale=[0.5, 1.1, 0.5], rot=[0, 0, -24]),
+        _sph("add", "fur_light", 0.07, [-0.15, 0.20, 0.02], segments=6, stacks=3, scale=[0.5, 1.1, 0.5], rot=[0, 0, 24]),
+    ]
+    tail = [
+        _sph("base", "fur_dark", 0.13, [0, 0.10, -0.08], segments=8, stacks=4, scale=[1.15, 0.45, 0.8]),
+    ]
+    return psm.new_spec("penguin", PENGUIN_PALETTES["common"], {"body": body, "head": head, "tail": tail})
+
+
+SEAL_PALETTES = {
+    "rare": {
+        "name": "Fok", "fur": [150, 164, 178], "fur_light": [196, 208, 220],
+        "fur_dark": [104, 120, 140], "belly": [236, 242, 248], "eye": [28, 32, 40],
+        "nose": [36, 38, 48], "white": [255, 252, 246],
+    },
+    "mythic": {
+        "name": "Buzul Foku", "fur": [168, 220, 250], "fur_light": [220, 246, 255],
+        "fur_dark": [110, 180, 225], "belly": [250, 254, 255], "eye": [24, 48, 80],
+        "nose": [48, 70, 110], "white": [255, 255, 255],
+    },
+}
+
+
+def _seal_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.34, [0, 0.32, 0], segments=12, stacks=6, scale=[0.88, 0.62, 1.32]),
+        _sph("add", "belly", 0.26, [0, 0.22, 0.12], segments=10, stacks=5, scale=[0.80, 0.55, 1.15]),
+        _sph("add", "fur_dark", 0.08, [0.14, 0.50, 0.10], segments=6, stacks=3, scale=[1.0, 0.35, 1.0]),
+        _sph("add", "fur_dark", 0.08, [-0.10, 0.52, -0.14], segments=6, stacks=3, scale=[1.0, 0.35, 1.0]),
+        _sph("add", "fur_light", 0.14, [0.30, 0.18, 0.28], segments=8, stacks=4, scale=[0.45, 0.5, 1.05], rot=[0, 28, 0]),
+        _sph("add", "fur_light", 0.14, [-0.30, 0.18, 0.28], segments=8, stacks=4, scale=[0.45, 0.5, 1.05], rot=[0, -28, 0]),
+    ]
+    head = [
+        _sph("base", "fur", 0.25, [0, 0, 0], segments=12, stacks=6, scale=[1.0, 0.9, 0.95]),
+        _sph("add", "belly", 0.15, [0, -0.06, 0.14], segments=10, stacks=5, scale=[0.95, 0.65, 0.6]),
+        _sph("add", "nose", 0.045, [0, 0.02, 0.27], segments=7, stacks=3, scale=[1.25, 0.75, 0.7]),
+        _sph("add", "eye", 0.055, [0.12, 0.06, 0.18], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "eye", 0.055, [-0.12, 0.06, 0.18], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "white", 0.016, [0.105, 0.035, 0.21], segments=5, stacks=3),
+        _sph("add", "white", 0.016, [-0.135, 0.035, 0.21], segments=5, stacks=3),
+        _box("add", "white", [0.20, 0.014, 0.014], [0.20, -0.03, 0.22], rot=[0, 0, 6]),
+        _box("add", "white", [0.20, 0.014, 0.014], [-0.20, -0.03, 0.22], rot=[0, 0, -6]),
+        _box("add", "white", [0.16, 0.012, 0.012], [0.18, -0.07, 0.21], rot=[0, 0, -6]),
+        _box("add", "white", [0.16, 0.012, 0.012], [-0.18, -0.07, 0.21], rot=[0, 0, 6]),
+    ]
+    tail = [
+        _sph("base", "fur_light", 0.13, [0.11, 0.02, -0.10], segments=8, stacks=4, scale=[0.7, 0.35, 1.0], rot=[0, -32, 0]),
+        _sph("add", "fur_light", 0.13, [-0.11, 0.02, -0.10], segments=8, stacks=4, scale=[0.7, 0.35, 1.0], rot=[0, 32, 0]),
+    ]
+    return psm.new_spec("seal", SEAL_PALETTES["rare"], {"body": body, "head": head, "tail": tail})
+
+
+WALRUS_PALETTES = {
+    "legendary": {
+        "name": "Mors", "fur": [150, 104, 78], "fur_light": [196, 146, 110],
+        "fur_dark": [104, 68, 50], "belly": [226, 182, 140], "eye": [30, 22, 20],
+        "nose": [58, 38, 34], "white": [255, 250, 235], "tusk": [252, 246, 226],
+    },
+}
+
+
+def _walrus_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.38, [0, 0.42, 0], segments=12, stacks=6, scale=[1.02, 0.82, 1.18]),
+        _sph("add", "belly", 0.27, [0, 0.34, 0.18], segments=10, stacks=5, scale=[0.85, 0.7, 0.8]),
+        _sph("add", "fur_light", 0.16, [0.36, 0.22, 0.26], segments=8, stacks=4, scale=[0.5, 0.55, 1.0], rot=[0, 25, 0]),
+        _sph("add", "fur_light", 0.16, [-0.36, 0.22, 0.26], segments=8, stacks=4, scale=[0.5, 0.55, 1.0], rot=[0, -25, 0]),
+        _sph("add", "fur_dark", 0.20, [0.22, 0.16, -0.30], segments=8, stacks=4, scale=[0.7, 0.6, 0.9]),
+        _sph("add", "fur_dark", 0.20, [-0.22, 0.16, -0.30], segments=8, stacks=4, scale=[0.7, 0.6, 0.9]),
+    ]
+    head = [
+        _sph("base", "fur", 0.28, [0, 0, 0], segments=12, stacks=6, scale=[1.05, 0.92, 0.95]),
+        _sph("add", "belly", 0.17, [0, -0.08, 0.15], segments=10, stacks=5, scale=[1.05, 0.7, 0.65]),
+        _sph("add", "nose", 0.055, [0, 0.05, 0.26], segments=8, stacks=4, scale=[1.5, 0.8, 0.7]),
+        _cyl("add", "tusk", 0.055, 0.34, [0.13, -0.22, 0.24], segments=8, top_radius=0.012, rot=[180, 0, 0]),
+        _cyl("add", "tusk", 0.055, 0.34, [-0.13, -0.22, 0.24], segments=8, top_radius=0.012, rot=[180, 0, 0]),
+        _sph("add", "eye", 0.055, [0.14, 0.08, 0.19], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "eye", 0.055, [-0.14, 0.08, 0.19], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "white", 0.016, [0.125, 0.055, 0.22], segments=5, stacks=3),
+        _sph("add", "white", 0.016, [-0.155, 0.055, 0.22], segments=5, stacks=3),
+        _sph("add", "fur_dark", 0.028, [0.10, -0.05, 0.30], segments=5, stacks=3),
+        _sph("add", "fur_dark", 0.028, [-0.06, -0.06, 0.31], segments=5, stacks=3),
+        _sph("add", "fur_dark", 0.028, [0.02, -0.04, 0.31], segments=5, stacks=3),
+    ]
+    tail = [
+        _sph("base", "fur_dark", 0.13, [0, 0.02, -0.08], segments=8, stacks=4, scale=[1.3, 0.4, 0.85]),
+    ]
+    return psm.new_spec("walrus", WALRUS_PALETTES["legendary"], {"body": body, "head": head, "tail": tail})
+
+
+SNOWOWL_PALETTES = {
+    "common": {
+        "name": "Kar Baykuşu", "fur": [240, 244, 248], "fur_light": [214, 224, 236],
+        "fur_dark": [120, 130, 146], "belly": [252, 253, 255], "eye": [255, 184, 64],
+        "nose": [248, 158, 44], "white": [255, 255, 255], "wing": [200, 214, 230],
+    },
+}
+
+
+def _snowowl_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.33, [0, 0.46, 0], segments=12, stacks=6, scale=[0.84, 1.02, 0.88]),
+        _sph("add", "belly", 0.24, [0, 0.42, 0.16], segments=10, stacks=5, scale=[0.75, 0.98, 0.6]),
+        _sph("add", "wing", 0.22, [0.29, 0.50, -0.01], segments=8, stacks=4, scale=[0.3, 1.0, 0.75], rot=[0, 0, -12]),
+        _sph("add", "wing", 0.22, [-0.29, 0.50, -0.01], segments=8, stacks=4, scale=[0.3, 1.0, 0.75], rot=[0, 0, 12]),
+        _sph("add", "fur_dark", 0.035, [0.10, 0.52, 0.30], segments=5, stacks=3, scale=[1.0, 1.4, 0.35]),
+        _sph("add", "fur_dark", 0.035, [-0.08, 0.42, 0.31], segments=5, stacks=3, scale=[1.0, 1.4, 0.35]),
+        _sph("add", "fur_dark", 0.035, [0.04, 0.30, 0.30], segments=5, stacks=3, scale=[1.0, 1.4, 0.35]),
+        _box("add", "nose", [0.15, 0.04, 0.20], [0.12, 0.03, 0.10]),
+        _box("add", "nose", [0.15, 0.04, 0.20], [-0.12, 0.03, 0.10]),
+    ]
+    head = [
+        _sph("base", "fur", 0.27, [0, 0, 0], segments=12, stacks=6, scale=[1.05, 0.92, 0.92]),
+        _sph("add", "belly", 0.20, [0, -0.01, 0.11], segments=10, stacks=5, scale=[0.95, 0.85, 0.55]),
+        _cyl("add", "fur", 0.07, 0.20, [0.17, 0.24, 0.0], segments=7, top_radius=0.012, rot=[0, 0, -22]),
+        _cyl("add", "fur", 0.07, 0.20, [-0.17, 0.24, 0.0], segments=7, top_radius=0.012, rot=[0, 0, 22]),
+        _sph("add", "eye", 0.065, [0.11, 0.05, 0.20], segments=8, stacks=4, scale=[0.9, 1.15, 0.45]),
+        _sph("add", "eye", 0.065, [-0.11, 0.05, 0.20], segments=8, stacks=4, scale=[0.9, 1.15, 0.45]),
+        _sph("add", "fur_dark", 0.028, [0.11, 0.05, 0.245], segments=6, stacks=3),
+        _sph("add", "fur_dark", 0.028, [-0.11, 0.05, 0.245], segments=6, stacks=3),
+        _cyl("add", "nose", 0.05, 0.13, [0, -0.05, 0.24], segments=7, top_radius=0.01, rot=[115, 0, 0]),
+    ]
+    tail = [
+        _sph("base", "wing", 0.13, [0, 0.04, -0.10], segments=8, stacks=4, scale=[0.9, 0.35, 1.05]),
+        _sph("add", "fur_dark", 0.045, [0.08, 0.10, -0.16], segments=5, stacks=3, scale=[1.0, 0.5, 1.2]),
+        _sph("add", "fur_dark", 0.045, [-0.08, 0.10, -0.16], segments=5, stacks=3, scale=[1.0, 0.5, 1.2]),
+    ]
+    return psm.new_spec("snowowl", SNOWOWL_PALETTES["common"], {"body": body, "head": head, "tail": tail})
+
+
+POLARBEAR_PALETTES = {
+    "rare": {
+        "name": "Kutup Ayısı", "fur": [242, 244, 246], "fur_light": [252, 253, 255],
+        "fur_dark": [190, 198, 206], "belly": [252, 253, 255], "eye": [32, 30, 34],
+        "nose": [34, 30, 34], "white": [255, 255, 255], "inner_ear": [238, 196, 196],
+    },
+    "mythic": {
+        "name": "Kutup Kralı", "fur": [226, 240, 255], "fur_light": [250, 254, 255],
+        "fur_dark": [150, 190, 230], "belly": [252, 254, 255], "eye": [24, 44, 80],
+        "nose": [30, 44, 72], "white": [255, 255, 255], "inner_ear": [190, 220, 250],
+    },
+}
+
+
+def _polarbear_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.42, [0, 0.48, 0], segments=12, stacks=6, scale=[0.98, 0.82, 1.28]),
+        _sph("add", "belly", 0.28, [0, 0.38, 0.22], segments=10, stacks=5, scale=[0.85, 0.6, 0.95]),
+        _sph("add", "fur", 0.15, [0.24, 0.17, 0.34], segments=8, stacks=4, scale=[0.75, 1.15, 0.75]),
+        _sph("add", "fur", 0.15, [-0.24, 0.17, 0.34], segments=8, stacks=4, scale=[0.75, 1.15, 0.75]),
+        _sph("add", "fur", 0.16, [0.24, 0.17, -0.34], segments=8, stacks=4, scale=[0.75, 1.15, 0.75]),
+        _sph("add", "fur", 0.16, [-0.24, 0.17, -0.34], segments=8, stacks=4, scale=[0.75, 1.15, 0.75]),
+        _sph("add", "fur_dark", 0.12, [0, 0.78, -0.10], segments=8, stacks=4, scale=[1.5, 0.35, 0.6]),
+    ]
+    head = [
+        _sph("base", "fur", 0.29, [0, 0, 0], segments=12, stacks=6, scale=[1.02, 0.92, 0.98]),
+        _sph("add", "fur", 0.11, [0.20, 0.23, 0.0], segments=8, stacks=4, scale=[1.0, 1.0, 0.45]),
+        _sph("add", "fur", 0.11, [-0.20, 0.23, 0.0], segments=8, stacks=4, scale=[1.0, 1.0, 0.45]),
+        _sph("add", "inner_ear", 0.06, [0.20, 0.23, 0.045], segments=6, stacks=3, scale=[1.0, 1.0, 0.4]),
+        _sph("add", "inner_ear", 0.06, [-0.20, 0.23, 0.045], segments=6, stacks=3, scale=[1.0, 1.0, 0.4]),
+        _sph("add", "belly", 0.16, [0, -0.06, 0.16], segments=10, stacks=5, scale=[0.9, 0.65, 0.65]),
+        _sph("add", "nose", 0.045, [0, 0.03, 0.30], segments=8, stacks=4, scale=[1.35, 0.8, 0.7]),
+        _sph("add", "eye", 0.055, [0.13, 0.07, 0.20], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "eye", 0.055, [-0.13, 0.07, 0.20], segments=8, stacks=4, scale=[0.85, 1.1, 0.5]),
+        _sph("add", "white", 0.016, [0.115, 0.045, 0.235], segments=5, stacks=3),
+        _sph("add", "white", 0.016, [-0.145, 0.045, 0.235], segments=5, stacks=3),
+        _box("add", "nose", [0.025, 0.10, 0.025], [0, -0.04, 0.30]),
+    ]
+    tail = [
+        _sph("base", "fur", 0.11, [0, 0.08, -0.04], segments=8, stacks=4, scale=[0.9, 0.9, 0.9]),
+    ]
+    return psm.new_spec("polarbear", POLARBEAR_PALETTES["rare"], {"body": body, "head": head, "tail": tail})
+
+
+FROSTWYRM_PALETTES = {
+    "legendary": {
+        "name": "Ayaz Ejderi", "fur": [120, 196, 245], "fur_light": [190, 232, 255],
+        "fur_dark": [70, 140, 210], "belly": [248, 252, 255], "eye": [255, 236, 140],
+        "nose": [50, 90, 140], "white": [255, 255, 255], "spike": [238, 250, 255],
+        "horn": [230, 246, 255], "wing": [150, 210, 250], "mouth": [170, 240, 255],
+    },
+}
+
+
+def _frostwyrm_spec() -> dict:
+    body = [
+        _sph("base", "fur", 0.38, [0, 0.50, 0], segments=10, stacks=5, scale=[0.78, 0.84, 1.15]),
+        _sph("add", "belly", 0.27, [0, 0.44, 0.20], segments=8, stacks=4, scale=[0.66, 0.78, 0.82]),
+        _sph("add", "fur", 0.14, [0.22, 0.20, 0.24], segments=8, stacks=4, scale=[0.82, 1.10, 1.0]),
+        _sph("add", "fur", 0.14, [-0.22, 0.20, 0.24], segments=8, stacks=4, scale=[0.82, 1.10, 1.0]),
+        _sph("add", "fur", 0.14, [0.22, 0.20, -0.22], segments=8, stacks=4, scale=[0.82, 1.10, 1.0]),
+        _sph("add", "fur", 0.14, [-0.22, 0.20, -0.22], segments=8, stacks=4, scale=[0.82, 1.10, 1.0]),
+        _sph("add", "wing", 0.30, [0.50, 0.72, -0.06], segments=8, stacks=4, scale=[0.20, 1.15, 0.85], rot=[0, 0, -26]),
+        _sph("add", "wing", 0.30, [-0.50, 0.72, -0.06], segments=8, stacks=4, scale=[0.20, 1.15, 0.85], rot=[0, 0, 26]),
+        _sph("add", "fur_light", 0.20, [0.62, 0.92, -0.12], segments=6, stacks=3, scale=[0.16, 0.85, 0.62], rot=[0, 0, -26]),
+        _sph("add", "fur_light", 0.20, [-0.62, 0.92, -0.12], segments=6, stacks=3, scale=[0.16, 0.85, 0.62], rot=[0, 0, 26]),
+        _cyl("add", "spike", 0.105, 0.24, [0, 0.93, -0.08], segments=5, top_radius=0.012),
+        _cyl("add", "spike", 0.095, 0.22, [0, 0.84, -0.30], segments=5, top_radius=0.012),
+        _cyl("add", "spike", 0.085, 0.20, [0, 0.72, -0.46], segments=5, top_radius=0.012),
+    ]
+    head = [
+        _sph("base", "fur", 0.28, [0, 0, 0], segments=10, stacks=5, scale=[1.0, 0.9, 1.0]),
+        _sph("add", "fur_light", 0.22, [0, -0.02, 0.24], segments=8, stacks=4, scale=[0.80, 0.62, 1.05]),
+        _sph("add", "mouth", 0.10, [0, -0.06, 0.30], segments=6, stacks=3, scale=[0.7, 0.38, 0.9]),
+        _cyl("add", "horn", 0.085, 0.34, [0.16, 0.27, -0.02], segments=6, top_radius=0.015, rot=[-28, 0, 16]),
+        _cyl("add", "horn", 0.085, 0.34, [-0.16, 0.27, -0.02], segments=6, top_radius=0.015, rot=[-28, 0, -16]),
+        _cyl("add", "spike", 0.06, 0.16, [0, 0.26, 0.02], segments=5, top_radius=0.01),
+        _sph("add", "eye", 0.062, [0.15, 0.10, 0.17], segments=6, stacks=3, scale=[0.85, 1.0, 0.58]),
+        _sph("add", "eye", 0.062, [-0.15, 0.10, 0.17], segments=6, stacks=3, scale=[0.85, 1.0, 0.58]),
+        _box("add", "white", [0.035, 0.085, 0.03], [0.10, -0.075, 0.34]),
+        _box("add", "white", [0.035, 0.085, 0.03], [-0.10, -0.075, 0.34]),
+    ]
+    tail = [
+        _sph("base", "fur", 0.17, [0, 0.02, 0], segments=8, stacks=4),
+        _sph("add", "fur", 0.15, [0, 0.10, -0.16], segments=8, stacks=4, scale=[0.9, 0.9, 1.1]),
+        _sph("add", "fur", 0.13, [0, 0.16, -0.34], segments=8, stacks=4, scale=[0.9, 0.9, 1.1]),
+        _sph("add", "fur_light", 0.11, [0, 0.20, -0.52], segments=7, stacks=4, scale=[0.9, 0.9, 1.1]),
+        _sph("add", "spike", 0.10, [0, 0.23, -0.84], segments=6, stacks=3, scale=[0.6, 0.9, 1.35]),
+        _cyl("add", "spike", 0.095, 0.18, [0, 0.32, -0.16], segments=5, top_radius=0.012),
+        _cyl("add", "spike", 0.085, 0.16, [0, 0.38, -0.42], segments=5, top_radius=0.012),
+    ]
+    return psm.new_spec("frostwyrm", FROSTWYRM_PALETTES["legendary"], {"body": body, "head": head, "tail": tail})
+
+
 # --------------------------------------------------------------------------- altın sandığı
 def _chest_spec() -> dict:
     palette = {
@@ -1164,6 +1421,115 @@ def _egg_stand_rainforest_spec() -> dict:
     return psm.new_spec("egg_stand_rainforest", palette, {"default": pieces})
 
 
+# --------------------------------------------------------------------------- buz kasaları
+def _ice_stand_spec(name: str, palette: dict) -> dict:
+    pieces = [
+        _cyl("base", "ice_dark", 0.98, 0.18, [0, 0.09, 0], segments=14),
+        _box("add", "ice", [1.6, 0.22, 1.6], [0, 0.29, 0]),
+        _cyl("add", "ice", 0.70, 0.16, [0, 0.48, 0], segments=12),
+        _cyl("add", "snow", 0.54, 0.14, [0, 0.62, 0], segments=12),
+        _sph("add", "snow", 0.58, [0, 0.72, 0], segments=12, stacks=5, scale=[1.0, 0.34, 1.0]),
+        _sph("subtract", None, 0.40, [0, 0.78, 0], segments=12, stacks=5, scale=[1.0, 0.5, 1.0]),
+        _sph("add", "egg", 0.46, [0, 0.98, 0], segments=12, stacks=7, scale=[0.84, 1.08, 0.84]),
+        _sph("add", "spot", 0.085, [0.16, 1.24, 0.30], segments=6, stacks=3, scale=[1.0, 0.75, 0.35]),
+        _sph("add", "spot", 0.085, [-0.20, 1.08, 0.28], segments=6, stacks=3, scale=[1.0, 0.75, 0.35]),
+        _sph("add", "spot", 0.075, [0.04, 0.90, 0.335], segments=6, stacks=3, scale=[1.0, 0.75, 0.35]),
+        _cyl("add", "ice", 0.07, 0.42, [0.55, 0.30, 0.62], segments=6, top_radius=0.012, rot=[180, 0, 0]),
+        _cyl("add", "ice", 0.06, 0.34, [0.18, 0.34, 0.70], segments=6, top_radius=0.012, rot=[180, 0, 0]),
+        _cyl("add", "ice", 0.06, 0.34, [-0.22, 0.34, 0.68], segments=6, top_radius=0.012, rot=[180, 0, 0]),
+        _sph("add", "accent", 0.08, [0.32, 0.98, 0.40], segments=6, stacks=3),
+        _sph("add", "accent", 0.065, [-0.34, 0.86, 0.36], segments=6, stacks=3),
+    ]
+    return psm.new_spec(name, palette, {"default": pieces})
+
+
+def _egg_stand_ice_spec() -> dict:
+    return _ice_stand_spec("egg_stand_ice", {
+        "ice": [170, 220, 250], "ice_dark": [110, 170, 215], "snow": [244, 250, 255],
+        "egg": [220, 244, 255], "spot": [90, 190, 245], "accent": [255, 214, 96],
+    })
+
+
+def _egg_stand_snow_spec() -> dict:
+    return _ice_stand_spec("egg_stand_snow", {
+        "ice": [196, 232, 252], "ice_dark": [140, 190, 228], "snow": [250, 253, 255],
+        "egg": [250, 253, 255], "spot": [120, 175, 235], "accent": [150, 220, 255],
+    })
+
+
+def _egg_stand_frost_spec() -> dict:
+    return _ice_stand_spec("egg_stand_frost", {
+        "ice": [130, 190, 240], "ice_dark": [80, 140, 205], "snow": [230, 244, 255],
+        "egg": [165, 215, 255], "spot": [245, 252, 255], "accent": [255, 120, 190],
+    })
+
+
+# --------------------------------------------------------------------------- tüccar tezgâhları
+def _merchant_stall_spec(name: str, palette: dict, skate: bool = False) -> dict:
+    pieces = [
+        _box("base", "wood", [2.6, 0.95, 1.15], [0, 0.48, 0]),
+        _box("add", "wood_dark", [2.8, 0.12, 1.35], [0, 1.02, 0]),
+        _box("add", "accent", [2.8, 0.10, 0.18], [0, 0.92, 0.64]),
+        _cyl("add", "wood_dark", 0.09, 2.1, [1.25, 1.05, 0.45], segments=8),
+        _cyl("add", "wood_dark", 0.09, 2.1, [-1.25, 1.05, 0.45], segments=8),
+        _cyl("add", "wood_dark", 0.09, 1.7, [1.25, 0.85, -0.48], segments=8),
+        _cyl("add", "wood_dark", 0.09, 1.7, [-1.25, 0.85, -0.48], segments=8),
+        _box("add", "canopy", [3.1, 0.10, 1.7], [0, 2.18, 0], rot=[8, 0, 0]),
+        _box("add", "accent", [3.1, 0.07, 0.22], [0, 2.02, 0.82]),
+        _box("add", "sign", [1.7, 0.42, 0.08], [0, 1.72, 0.62]),
+        _sph("add", "accent", 0.11, [1.05, 1.86, 0.55], segments=7, stacks=4),
+        _sph("add", "accent", 0.11, [-1.05, 1.86, 0.55], segments=7, stacks=4),
+        _box("add", "wood_light", [0.55, 0.55, 0.55], [1.05, 0.28, 0.85]),
+        _box("add", "wood_light", [0.45, 0.45, 0.45], [-1.08, 0.23, 0.82]),
+        _sph("add", "gold", 0.09, [0.62, 1.15, 0.30], segments=6, stacks=3),
+        _sph("add", "gold", 0.09, [-0.45, 1.15, 0.35], segments=6, stacks=3),
+    ]
+    if skate:
+        pieces += [
+            _box("add", "sign2", [1.05, 0.07, 0.30], [0.15, 1.14, 0.10], rot=[0, -18, 4]),
+            _cyl("add", "wood_dark", 0.055, 0.06, [0.42, 1.10, 0.22], segments=8, rot=[0, 0, 90]),
+            _cyl("add", "wood_dark", 0.055, 0.06, [-0.14, 1.10, -0.04], segments=8, rot=[0, 0, 90]),
+        ]
+    return psm.new_spec(name, palette, {"default": pieces})
+
+
+def _merchant_slot_spec() -> dict:
+    return _merchant_stall_spec("merchant_slot", {
+        "wood": [138, 96, 58], "wood_dark": [94, 62, 38], "wood_light": [180, 134, 86],
+        "canopy": [58, 128, 84], "accent": [255, 204, 80], "sign": [240, 248, 214],
+        "gold": [255, 204, 80],
+    })
+
+
+def _merchant_skate_spec() -> dict:
+    return _merchant_stall_spec("merchant_skate", {
+        "wood": [120, 96, 74], "wood_dark": [82, 64, 52], "wood_light": [170, 150, 120],
+        "canopy": [96, 180, 240], "accent": [255, 224, 120], "sign": [235, 248, 255],
+        "sign2": [80, 210, 230], "gold": [255, 210, 96],
+    }, skate=True)
+
+
+# --------------------------------------------------------------------------- kaykay
+def _skateboard_spec() -> dict:
+    palette = {
+        "deck": [64, 200, 235], "deck_dark": [36, 140, 190], "stripe": [255, 255, 255],
+        "wheel": [28, 30, 38], "truck": [150, 152, 160],
+    }
+    pieces = [
+        _box("base", "deck", [0.52, 0.07, 1.45], [0, 0.17, 0]),
+        _box("add", "stripe", [0.30, 0.025, 1.30], [0, 0.215, 0]),
+        _box("add", "deck_dark", [0.52, 0.06, 0.34], [0, 0.21, 0.82], rot=[-24, 0, 0]),
+        _box("add", "deck_dark", [0.52, 0.06, 0.34], [0, 0.21, -0.82], rot=[24, 0, 0]),
+        _box("add", "truck", [0.40, 0.06, 0.16], [0, 0.10, 0.50]),
+        _box("add", "truck", [0.40, 0.06, 0.16], [0, 0.10, -0.50]),
+        _cyl("add", "wheel", 0.095, 0.07, [0.24, 0.095, 0.50], segments=10, rot=[0, 0, 90]),
+        _cyl("add", "wheel", 0.095, 0.07, [-0.24, 0.095, 0.50], segments=10, rot=[0, 0, 90]),
+        _cyl("add", "wheel", 0.095, 0.07, [0.24, 0.095, -0.50], segments=10, rot=[0, 0, 90]),
+        _cyl("add", "wheel", 0.095, 0.07, [-0.24, 0.095, -0.50], segments=10, rot=[0, 0, 90]),
+    ]
+    return psm.new_spec("skateboard", palette, {"default": pieces})
+
+
 # --------------------------------------------------------------------------- geçit kemeri
 def _gate_arch_spec() -> dict:
     palette = {
@@ -1281,6 +1647,12 @@ def all_specs() -> dict[str, dict]:
         "gecko.psm": _gecko_spec(),
         "anaconda.psm": _anaconda_spec(),
         "dragon.psm": _dragon_spec(),
+        "penguin.psm": _penguin_spec(),
+        "seal.psm": _seal_spec(),
+        "walrus.psm": _walrus_spec(),
+        "snowowl.psm": _snowowl_spec(),
+        "polarbear.psm": _polarbear_spec(),
+        "frostwyrm.psm": _frostwyrm_spec(),
         "gold_chest.psm": _chest_spec(),
         "gold_barrel.psm": _barrel_spec(),
         "egg_stand.psm": _egg_stand_spec(),
@@ -1288,6 +1660,12 @@ def all_specs() -> dict[str, dict]:
         "egg_stand_forest.psm": _egg_stand_forest_spec(),
         "egg_stand_desert.psm": _egg_stand_desert_spec(),
         "egg_stand_rainforest.psm": _egg_stand_rainforest_spec(),
+        "egg_stand_ice.psm": _egg_stand_ice_spec(),
+        "egg_stand_snow.psm": _egg_stand_snow_spec(),
+        "egg_stand_frost.psm": _egg_stand_frost_spec(),
+        "merchant_slot.psm": _merchant_slot_spec(),
+        "merchant_skate.psm": _merchant_skate_spec(),
+        "skateboard.psm": _skateboard_spec(),
         "gate_arch.psm": _gate_arch_spec(),
         "lobby_platform.psm": _lobby_spec(),
         "mine_gate.psm": _mine_gate_spec(),
