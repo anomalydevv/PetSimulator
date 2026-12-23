@@ -238,14 +238,14 @@ CRATES = OrderedDict([
         "accent": (108, 170, 96),
     }),
     ("desert", {
-        "id": "desert", "name": "Çöl Yumurtası", "cost": 750,
+        "id": "desert", "name": "Çöl Yumurtası", "cost": 1500,
         "pet_ids": ("hamam_bocegi", "kirkayak", "akrep", "kum_solucani"),
         "weights": (60, 28, 8, 4),
         "desc": "Hamam Böceği, Kırkayak, Akrep, Kum Solucanı",
         "accent": (228, 168, 96),
     }),
     ("rainforest", {
-        "id": "rainforest", "name": "Yağmur Ormanı Kasası", "cost": 1500,
+        "id": "rainforest", "name": "Yağmur Ormanı Kasası", "cost": 3000,
         "pet_ids": ("papagan", "gekko", "anakonda", "ejderha"),
         "weights": (58, 30, 9, 3),
         "desc": "Papağan, Gekko, Anakonda, Ejderha",
@@ -497,6 +497,17 @@ def equip_pet(pets: list[dict], equipped: list[str], uid: str, limit: int = MAX_
         return False, f"En fazla {int(limit)} pet takabilirsin. Önce birini çıkar."
     equipped.append(uid)
     return True, "Pet takıldı."
+
+
+def strongest_pets(pets: list[dict], limit: int = MAX_EQUIPPED) -> list[str]:
+    """Envanterdeki en güçlü petlerin uid'lerini döndürür (bonus desc, sonra nadirlik)."""
+    ordered = sorted(
+        pets,
+        key=lambda p: (-int(p.get("bonus", 0) or 0),
+                       -rarity_rank(str(p.get("rarity", "common"))),
+                       str(p.get("name", "")), str(p.get("uid", ""))),
+    )
+    return [str(p.get("uid")) for p in ordered[:max(0, int(limit))] if p.get("uid") is not None]
 
 
 def unequip_pet(equipped: list[str], uid: str) -> tuple[bool, str]:
