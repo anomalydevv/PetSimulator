@@ -1,0 +1,317 @@
+{
+  "format": "PSM",
+  "version": 1,
+  "name": "egg_stand_frost",
+  "units": "meters",
+  "palette": {
+    "ice": [
+      130,
+      190,
+      240
+    ],
+    "ice_dark": [
+      80,
+      140,
+      205
+    ],
+    "snow": [
+      230,
+      244,
+      255
+    ],
+    "egg": [
+      165,
+      215,
+      255
+    ],
+    "spot": [
+      245,
+      252,
+      255
+    ],
+    "accent": [
+      255,
+      120,
+      190
+    ]
+  },
+  "meshes": {
+    "default": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.98,
+          "height": 0.18,
+          "segments": 14,
+          "pos": [
+            0,
+            0.09,
+            0
+          ]
+        },
+        "color": "ice_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.6,
+            0.22,
+            1.6
+          ],
+          "pos": [
+            0,
+            0.29,
+            0
+          ]
+        },
+        "color": "ice"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.7,
+          "height": 0.16,
+          "segments": 12,
+          "pos": [
+            0,
+            0.48,
+            0
+          ]
+        },
+        "color": "ice"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.54,
+          "height": 0.14,
+          "segments": 12,
+          "pos": [
+            0,
+            0.62,
+            0
+          ]
+        },
+        "color": "snow"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.58,
+          "segments": 12,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.72,
+            0
+          ]
+        },
+        "color": "snow",
+        "scale": [
+          1.0,
+          0.34,
+          1.0
+        ]
+      },
+      {
+        "op": "subtract",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.4,
+          "segments": 12,
+          "stacks": 5,
+          "pos": [
+            0,
+            0.78,
+            0
+          ]
+        },
+        "color": null,
+        "scale": [
+          1.0,
+          0.5,
+          1.0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.46,
+          "segments": 12,
+          "stacks": 7,
+          "pos": [
+            0,
+            0.98,
+            0
+          ]
+        },
+        "color": "egg",
+        "scale": [
+          0.84,
+          1.08,
+          0.84
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.085,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.16,
+            1.24,
+            0.3
+          ]
+        },
+        "color": "spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.085,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.2,
+            1.08,
+            0.28
+          ]
+        },
+        "color": "spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.075,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.04,
+            0.9,
+            0.335
+          ]
+        },
+        "color": "spot",
+        "scale": [
+          1.0,
+          0.75,
+          0.35
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.07,
+          "height": 0.42,
+          "segments": 6,
+          "pos": [
+            0.55,
+            0.3,
+            0.62
+          ]
+        },
+        "color": "ice",
+        "top_radius": 0.012,
+        "rot": [
+          180,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "height": 0.34,
+          "segments": 6,
+          "pos": [
+            0.18,
+            0.34,
+            0.7
+          ]
+        },
+        "color": "ice",
+        "top_radius": 0.012,
+        "rot": [
+          180,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "height": 0.34,
+          "segments": 6,
+          "pos": [
+            -0.22,
+            0.34,
+            0.68
+          ]
+        },
+        "color": "ice",
+        "top_radius": 0.012,
+        "rot": [
+          180,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.08,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.32,
+            0.98,
+            0.4
+          ]
+        },
+        "color": "accent"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.065,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.34,
+            0.86,
+            0.36
+          ]
+        },
+        "color": "accent"
+      }
+    ]
+  }
+}
