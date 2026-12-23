@@ -75,6 +75,8 @@ class GameServer:
         self._players: dict[str, dict] = {}
         self._next_conn = 1
         self._next_pid = 1
+        self._next_trade_id = 1
+        self._trades: dict[str, dict] = {}
         self._seq = 0
         self._listener: socket.socket | None = None
         self._accept_thread: threading.Thread | None = None
@@ -290,6 +292,7 @@ class GameServer:
             self._dirty = True
         if self._process_pet_attacks(now):
             self._dirty = True
+        self._process_trades(now)
         roster = len(self._players)
         if roster != self._last_roster_count:
             self._last_roster_count = roster
@@ -320,6 +323,20 @@ class GameServer:
             self._on_buy_egg(player, msg, now)
         elif kind == "equip":
             self._on_equip(player, msg, now)
+        elif kind == "equip_strongest":
+            self._on_equip_strongest(player, now)
+        elif kind == "trade_request":
+            self._on_trade_request(player, msg, now)
+        elif kind == "trade_accept":
+            self._on_trade_accept(player, msg, now)
+        elif kind == "trade_cancel":
+            self._on_trade_cancel(player, msg, now)
+        elif kind == "trade_offer":
+            self._on_trade_offer(player, msg, now)
+        elif kind == "trade_gold":
+            self._on_trade_gold(player, msg, now)
+        elif kind == "trade_ready":
+            self._on_trade_ready(player, msg, now)
         elif kind == "unequip":
             self._on_unequip(player, msg, now)
         elif kind == "sell":
@@ -746,6 +763,235 @@ class GameServer:
         self._send_to_player(player, result)
         log("INFO", f"Kaykay güncellendi: '{name}' alındı={bought} takılı={player.get('skate_equipped')}.")
 
+    # ------------------------------------------------------------- takas
+    TRADE_REACH = 12.0
+    TRADE_REQUEST_SECONDS = 30.0
+    TRADE_CHOOSE_SECONDS = 120.0
+
+    def _trade_of(self, pid: str) -> dict | None:
+        for session in self._trades.values():
+            if pid in (session["a"], session["b"]):
+                return session
+        return None
+
+    def _trade_event(self, session: dict, pid: str, now: float) -> dict:
+        other_id = session["b"] if pid == session["a"] else session["a"]
+        other = self._players.get(other_id) or {}
+        return {
+            "t": "trade_update", "session": session["id"], "phase": session["phase"],
+            "other_id": other_id, "other_name": other.get("name", "Oyuncu"),
+            "my_offer": sorted(str(u) for u in session["offers"].get(pid, set())),
+            "other_offer": sorted(str(u) for u in session["offers"].get(other_id, set())),
+            "my_gold": int(session["gold"].get(pid, 0)),
+            "other_gold": int(session["gold"].get(other_id, 0)),
+            "my_ready": bool(session["ready"].get(pid, False)),
+            "other_ready": bool(session["ready"].get(other_id, False)),
+            "expires_in": max(0.0, round(float(session.get("deadline", now)) - now, 1)),
+        }
+
+    def _send_trade_update(self, session: dict, now: float) -> None:
+        for pid in (session["a"], session["b"]):
+            player = self._players.get(pid)
+            if player is not None:
+                self._send_to_player(player, self._trade_event(session, pid, now))
+
+    def _trade_error(self, player: dict, text: str) -> None:
+        self._send_to_player(player, {"t": "action_err", "action": "trade", "code": "trade", "text": text})
+
+    def _close_trade(self, session: dict, text: str, kind: str = "info") -> None:
+        self._trades.pop(session["id"], None)
+        for pid in (session["a"], session["b"]):
+            player = self._players.get(pid)
+            if player is not None:
+                self._send_to_player(player, {"t": "trade_closed", "session": session["id"],
+                                              "text": text, "kind": kind})
+
+    def _trade_discard_pet(self, player: dict, uid: str) -> None:
+        session = self._trade_of(str(player.get("id")))
+        if session is None:
+            return
+        mine = session["offers"].get(str(player.get("id")), set())
+        if str(uid) in mine:
+            mine.discard(str(uid))
+            session["ready"] = {k: False for k in session["ready"]}
+            self._send_trade_update(session, time.time())
+
+    def _process_trades(self, now: float) -> None:
+        with self.lock:
+            due = [s for s in self._trades.values() if float(s.get("deadline", now)) <= now]
+            for session in due:
+                self._close_trade(session, "Takas süresi doldu; takas iptal edildi.", "warn")
+
+    def _on_trade_request(self, player: dict, msg: dict, now: float) -> None:
+        target_id = str(msg.get("target") or "")
+        with self.lock:
+            if not target_id or target_id == str(player.get("id")):
+                self._trade_error(player, "Takas yapılacak oyuncuyu seç.")
+                return
+            target = self._players.get(target_id)
+            if target is None:
+                self._trade_error(player, "Bu oyuncu artık çevrimiçi değil.")
+                return
+            if self._trade_of(str(player.get("id"))) is not None or self._trade_of(target_id) is not None:
+                self._trade_error(player, "Zaten devam eden bir takas görüşmesi var.")
+                return
+            dist = math.hypot(float(player["x"]) - float(target["x"]), float(player["z"]) - float(target["z"]))
+            if dist > self.TRADE_REACH:
+                self._trade_error(player, f"{target.get('name', 'Oyuncu')} ile takas için biraz daha yaklaş.")
+                return
+            sid = f"t{self._next_trade_id}"
+            self._next_trade_id += 1
+            a, b = str(player["id"]), target_id
+            session = {
+                "id": sid, "a": a, "b": b, "phase": "pending",
+                "offers": {a: set(), b: set()}, "gold": {a: 0, b: 0},
+                "ready": {a: False, b: False}, "deadline": now + self.TRADE_REQUEST_SECONDS,
+            }
+            self._trades[sid] = session
+            self._send_to_player(target, {
+                "t": "trade_requested", "session": sid,
+                "from_id": a, "from_name": player.get("name", "Oyuncu"),
+            })
+            self._send_trade_update(session, now)
+        log("INFO", f"Takas teklifi: '{player.get('name')}' -> '{target.get('name')}'.")
+
+    def _trade_session_for(self, player: dict, msg: dict):
+        session = self._trades.get(str(msg.get("session") or ""))
+        if session is None or str(player.get("id")) not in (session["a"], session["b"]):
+            return None
+        return session
+
+    def _on_trade_accept(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            session = self._trade_session_for(player, msg)
+            if session is None:
+                self._trade_error(player, "Takas teklifi artık geçerli değil.")
+                return
+            if session["phase"] != "pending" or str(player.get("id")) != session["b"]:
+                self._trade_error(player, "Bu teklifi yalnızca muhatap kabul edebilir.")
+                return
+            session["phase"] = "choosing"
+            session["deadline"] = now + self.TRADE_CHOOSE_SECONDS
+            self._send_trade_update(session, now)
+
+    def _on_trade_cancel(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            session = self._trade_session_for(player, msg)
+            if session is None:
+                return
+            if session["phase"] == "pending" and str(player.get("id")) == session["b"]:
+                text = f"{player.get('name', 'Oyuncu')} takas teklifini reddetti."
+            else:
+                text = f"{player.get('name', 'Oyuncu')} takastan vazgeçti."
+            self._close_trade(session, text, "warn")
+
+    def _on_trade_offer(self, player: dict, msg: dict, now: float) -> None:
+        uid = str(msg.get("pet") or "")
+        with self.lock:
+            session = self._trade_session_for(player, msg)
+            if session is None or session["phase"] != "choosing":
+                self._trade_error(player, "Takas aktif değil.")
+                return
+            pet = next((p for p in player["pets"] if str(p.get("uid")) == uid), None)
+            if pet is None:
+                self._trade_error(player, "Bu pet envanterinde yok.")
+                return
+            if uid in [str(u) for u in (player.get("equipped") or [])]:
+                self._trade_error(player, "Takılı petler takas edilemez; önce çıkar.")
+                return
+            mine = session["offers"].setdefault(str(player["id"]), set())
+            if bool(msg.get("add")):
+                mine.add(uid)
+            else:
+                mine.discard(uid)
+            session["ready"] = {k: False for k in session["ready"]}
+            session["deadline"] = now + self.TRADE_CHOOSE_SECONDS
+            self._send_trade_update(session, now)
+
+    def _on_trade_gold(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            session = self._trade_session_for(player, msg)
+            if session is None or session["phase"] != "choosing":
+                self._trade_error(player, "Takas aktif değil.")
+                return
+            try:
+                delta = int(msg.get("delta", 0) or 0)
+            except (TypeError, ValueError):
+                delta = 0
+            delta = max(-2_000_000, min(2_000_000, delta))
+            pid = str(player["id"])
+            current = int(session["gold"].get(pid, 0))
+            session["gold"][pid] = max(0, min(int(player["gold"]), current + delta))
+            session["ready"] = {k: False for k in session["ready"]}
+            session["deadline"] = now + self.TRADE_CHOOSE_SECONDS
+            self._send_trade_update(session, now)
+
+    def _on_trade_ready(self, player: dict, msg: dict, now: float) -> None:
+        with self.lock:
+            session = self._trade_session_for(player, msg)
+            if session is None or session["phase"] != "choosing":
+                self._trade_error(player, "Takas aktif değil.")
+                return
+            session["ready"][str(player["id"])] = bool(msg.get("ready"))
+            if all(session["ready"].get(pid, False) for pid in (session["a"], session["b"])):
+                self._execute_trade(session, now)
+            else:
+                self._send_trade_update(session, now)
+
+    def _execute_trade(self, session: dict, now: float) -> None:
+        a, b = session["a"], session["b"]
+        pa, pb = self._players.get(a), self._players.get(b)
+        if pa is None or pb is None:
+            self._close_trade(session, "Oyunculardan biri ayrıldı; takas iptal edildi.", "warn")
+            return
+        # Doğrulama: teklif edilen petler hâlâ elde ve takılı değil; altınlar yeterli
+        plan = {}
+        for pid, player in ((a, pa), (b, pb)):
+            by_uid = {str(p.get("uid")): p for p in player["pets"]}
+            picked = []
+            for uid in sorted(str(u) for u in session["offers"].get(pid, set())):
+                pet = by_uid.get(uid)
+                if pet is None or uid in [str(u) for u in (player.get("equipped") or [])]:
+                    self._close_trade(session, "Takas iptal edildi: teklif edilen petlerden biri artık elde değil veya takılı.", "error")
+                    return
+                picked.append(pet)
+            if int(player["gold"]) < int(session["gold"].get(pid, 0)):
+                self._close_trade(session, "Takas iptal edildi: altın teklifi artık karşılanamıyor.", "error")
+                return
+            plan[pid] = picked
+        received_names = {
+            a: [str(p.get("name", "Pet")) for p in plan[b]],
+            b: [str(p.get("name", "Pet")) for p in plan[a]],
+        }
+        # Petleri ayır, karşı tarafa yeni uid ile ekle (çakışma yok)
+        for pid, player, other in ((a, pa, pb), (b, pb, pa)):
+            moving_uids = {str(p.get("uid")) for p in plan[pid]}
+            player["pets"] = [p for p in player["pets"] if str(p.get("uid")) not in moving_uids]
+            for pet in plan[pid]:
+                moved = dict(pet)
+                moved["uid"] = str(int(other.get("next_pet_id", 1)))
+                other["next_pet_id"] = int(other.get("next_pet_id", 1)) + 1
+                other["pets"].append(moved)
+            moved_gold = int(session["gold"].get(pid, 0))
+            player["gold"] = int(player["gold"]) - moved_gold
+            other["gold"] = int(other["gold"]) + moved_gold
+        self._dirty = True
+        del self._trades[session["id"]]
+        for pid, player in ((a, pa), (b, pb)):
+            other_name = (pb if pid == a else pa).get("name", "Oyuncu")
+            names = received_names[pid]
+            gain_gold = int(session["gold"].get(b if pid == a else a, 0))
+            bits = []
+            if names:
+                bits.append(", ".join(names) + " aldın")
+            if gain_gold:
+                bits.append(f"+{gain_gold} altın aldın")
+            text = (f"Takas tamamlandı ({other_name}): " + ("; ".join(bits) if bits else "bir şey almadın") + ".")
+            self._send_to_player(player, {"t": "trade_done", "session": session["id"], "text": text})
+        log("INFO", f"Takas tamamlandı: '{pa.get('name')}' <-> '{pb.get('name')}' | "
+                    f"{a} verdi: {[p.get('name') for p in plan[a]]} | "
+                    f"{b} verdi: {[p.get('name') for p in plan[b]]}.")
+
     def _on_equip(self, player: dict, msg: dict, now: float) -> None:
         with self.lock:
             ok, text = economy.equip_pet(player["pets"], player["equipped"], str(msg.get("pet", "")),
@@ -754,8 +1000,28 @@ class GameServer:
             gain = economy.click_gain(player["pets"], equipped, self._player_limit(player))
             if ok:
                 self._dirty = True
+                self._trade_discard_pet(player, str(msg.get("pet", "")))
         self._send_to_player(player, {"t": "pets_updated", "ok": ok, "text": text,
                                       "action": "equip", "equipped": equipped, "click_gain": gain})
+
+    def _on_equip_strongest(self, player: dict, now: float) -> None:
+        with self.lock:
+            limit = self._player_limit(player)
+            new_equipped = economy.strongest_pets(player["pets"], limit)
+            player["equipped"] = list(new_equipped)
+            gain = economy.click_gain(player["pets"], new_equipped, limit)
+            self._dirty = True
+            for _uid in list(new_equipped):
+                self._trade_discard_pet(player, _uid)
+            by_uid = {str(p.get("uid")): p for p in player["pets"]}
+            names = ", ".join(str(by_uid[u].get("name", "Pet")) for u in new_equipped if u in by_uid)
+            text = (f"En güçlü {len(new_equipped)} pet takıldı: {names}. Tık başına +{gain} altın."
+                    if new_equipped else "Takılacak petin yok; önce yumurta aç.")
+            result = {"t": "pets_updated", "ok": True, "text": text, "action": "equip_strongest",
+                      "equipped": list(new_equipped), "click_gain": gain, "pet_slots": limit}
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        log("INFO", f"En güçlü petler takıldı: '{name}' -> {names or '-'} | tık gücü +{gain}.")
 
     def _on_unequip(self, player: dict, msg: dict, now: float) -> None:
         with self.lock:
@@ -774,6 +1040,7 @@ class GameServer:
             if ok:
                 player["gold"] = int(player["gold"]) + int(price)
                 self._dirty = True
+                self._trade_discard_pet(player, str(msg.get("pet", "")))
             result = {"t": "pets_updated", "ok": ok, "text": text, "action": "sell",
                       "price": int(price), "gold": int(player["gold"]),
                       "equipped": list(player["equipped"]), "pet_uid": str(msg.get("pet", ""))}
@@ -910,6 +1177,9 @@ class GameServer:
         self._dirty = True
         self._persist(force=True)
         with self.lock:
+            session = self._trade_of(str(conn.pid))
+            if session is not None:
+                self._close_trade(session, f"{player['name']} ayrıldı; takas iptal edildi.", "warn")
             self._players.pop(conn.pid, None)
         self._broadcast({"t": "toast", "kind": "leave", "text": f"{player['name']} dünyadan ayrıldı."})
         log("INFO", f"Oyuncu ayrıldı: '{player['name']}' ({conn.ip}) | altın={player['gold']} "
