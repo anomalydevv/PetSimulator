@@ -112,3 +112,11 @@
 - `game/play.py`: liderlik satırında diğer oyunculara **Takas** butonu + **T** tuşu en yakın oyuncuya teklif; gelen teklif modalı (Kabul/Reddet); takas penceresi (iki teklif kutusu, altın ±1K/10K/100K adımlı teklif, Hazırım/Vazgeç, takılı olmayan petlerden seçim listesi, en güçlüler üstte). Pencere açıkken hareket/Tab/panel kilitli, ESC vazgeçer.
 - Doğrulama: headless uçtan uca takas testi (uzak reddi, takılı pet reddi, tek taraf hazırda bekleme, iki taraf hazırda uid yenilemeli değişim + altın transferi, vazgeçme, süre dolumu) ve zam assert'leri geçti; takas penceresi ekran görüntüsüyle kontrol edildi; `py_compile` temiz.
 - Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+## Kayıt kök düzeltmesi (client_id kimliği) + updater silme senkronu (13. tur)
+- Kök neden: oyuncu kimliği IP'ye bağlıydı. IP değişimi (DHCP/arayüz), host'un loopback yerine LAN IP'siyle katılması veya aynı IP'den iki oyuncu, kaydı yeni/boş kayıtla değiştirip altını "kaybettiriyordu". Normal soket akışında kayıt zaten çalışıyordu (çoğaltma testiyle doğrulandı).
+- `game/world_store.py`: kimlik artık istemcinin sabit `client_id`'sine bağlı (`cid:<id>` anahtarı; hello'daki client_id sunucuda doğrulanan regex ile kullanılır). Eski IP kayıtları ilk bağlantıda aynı isimle taşınır (altın/petler korunur); client_id göndermeyen eski istemcide IP yedeği. `save_runtime` `save_key` ile yazar. `_write_json_atomic`: fsync + her yazımda `.bak` yedeği; `load_world` bozuk ana dosyayı `.bak`'ten kurtarır. Alanlar güvenli int ile okunur (bozuk değer kaydı düşürmez).
+- `net/server.py`: hello'da `client_id` geçilir, oyuncuya `save_key/client_id` işlenir; `_persist` hata izolasyonu (kayıt hatası döngüyü/durdurmayı kesmez, dirty kalıp yeniden dener) + zorunlu kayıtlarda INFO logu (oyuncu sayısı/toplam altın/geçitler).
+- `updater.py`: uzakta silinen dosyalar yerelden de silinir — yalnızca oyun kapsamı (`game/ net/ hnet/ assets/ tools/` + kök `.py`/`.bat`); kişisel dosyalar ve hariç klasörler (data/logs/screenshots) dokunulmaz.
+- Doğrulama: legacy IP kaydının cid'ye taşınması, IP değişiminde gold korunumu, aynı IP'den iki cid ayrımı, `.bak` kurtarma, gerçek soketle IP değişimli yeniden katılmada gold korunumu, updater silme planı (yalnız `game/old_junk.py`); takas testi regresyonsuz geçti; `py_compile` temiz.
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+
