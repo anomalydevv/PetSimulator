@@ -120,3 +120,18 @@
 - Doğrulama: legacy IP kaydının cid'ye taşınması, IP değişiminde gold korunumu, aynı IP'den iki cid ayrımı, `.bak` kurtarma, gerçek soketle IP değişimli yeniden katılmada gold korunumu, updater silme planı (yalnız `game/old_junk.py`); takas testi regresyonsuz geçti; `py_compile` temiz.
 - Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
 
+## Dijital Dünya + Dijital Yumurta + takas açılmama düzeltmesi (14. tur)
+- `game/layout.py`: Buzun kuzeyinde dijital bölge (x 58.2-98, z -94..-56.2, merkez 78.1,-75.1); üçüncü geçit `DIGI_GATE_COST=2.5M` (koridor + kemer, buz geçidi şart). Değer çarpanı digital x40; ortada sabit dev **Dijital Ana Sandık** (d555, 2.4M kapasite, 2.4 ölçek). `resolve_player_position` üçüncü geçit parametreli; eski kayıtlar dijital düğümleri otomatik kazanır.
+- `config.py`/`game/economy.py`: **Dijital Yumurta 500K** — Python (nadir, +2800), Discord (efsanevi, +5200), DDOS (mythic, +9800). Satış yüzdeden otomatik.
+- `game/model_defs.py`: python (sarmaşık yılan), discord (blurple yaratık), ddos (kutu robot) türleri + `egg_stand_digital.psm`. `game/assets.py` kayıtları; `game/ui.py` ikonları; `game/play.py` saldırı tarzı/FX (coil/zap/spin) + panel kategorileri.
+- `game/world_render.py`: mavi-siyah dijital zemin (veri patikası), zeminde parlak **1/0 piksel desenleri**, bölge dışı veri kuleleri/sivriléri; buz zemini dijital bölgeye taşmaz (mesh sınırı -56.2, kar çamları dijitali dışlar); dijital kasa + geçit kemeri çizimi; kamera sınırları dijitale genişletildi.
+- Takas düzeltmesi: menü açılmamasının sebebi mesafe şartıydı (liderlikten uzaktaki oyuncuya tıklayınca sunucu reddediyordu). Mesafe şartı kaldırıldı (aynı dünya oturumundaki herkesle takas), cevap süresi 30->60 sn, Kabul Et modalı anında kapatır. Dijital geçit akışı (E + HUD ipucu + tabela) eklendi.
+- Doğrulama: dijital geçit/takas (uzak) testi, merkez sandık kapasitesi/konumu, x40 değerleri, 500K kasa assert'leri geçti; yeni PSM'ler derlendi; dijital sahne + gelen takas modalı ekran görüntüleriyle kontrol edildi; `py_compile` temiz.
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+
+## Tıklama cooldown'u 0.05 sn (15. tur)
+- `config.py`: `MINE_COOLDOWN` 0.09 -> **0.05** (sunucu zaten bu sabiti kullanıyor).
+- `game/play.py`: kazma artık basılı tutmayla da çalışıyor; istemci `MINE_COOLDOWN` dolmadan yeni `mine` niyeti göndermiyor (`_mine_click_at`).
+- Doğrulama: sunucu testi — t anında kabul, t+0.03 reddi, t+0.06 kabul; `py_compile` temiz.
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+
