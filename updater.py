@@ -72,6 +72,27 @@ def _managed(rel: str) -> bool:
     return True
 
 
+def _deletable(rel: str) -> bool:
+    """Uzaktan silinmiş sayılan yerel dosyalar: yalnızca oyun kodu/kök .py/.bat kapsamı."""
+    parts = rel.replace("\\", "/").split("/")
+    if parts[-1] in EXCLUDE_FILES:
+        return False
+    if len(parts) == 1:
+        return Path(parts[0]).suffix.lower() in {".py", ".bat"}
+    return parts[0] in {"game", "net", "hnet", "assets", "tools"}
+
+
+def _local_managed_rels() -> list[str]:
+    out = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS]
+        for name in filenames:
+            rel = (Path(dirpath) / name).relative_to(ROOT).as_posix()
+            if _managed(rel):
+                out.append(rel)
+    return out
+
+
 def _request_bytes(url: str, headers: dict, timeout: float) -> bytes:
     last_exc = None
     for ctx in _SSL_CONTEXTS:
@@ -151,6 +172,11 @@ def fetch_update_plan():
                 except OSError:
                     pass
             plan.append((rel, sha))
+        # Uzaktan silinen dosyaları da yerelden kaldır (yalnızca oyun kapsamı)
+        remote_rels = {rel for rel, _sha in blobs}
+        for rel in _local_managed_rels():
+            if rel not in remote_rels and _deletable(rel):
+                plan.append((rel, None))
         if not plan:
             return None
         return branch, plan
@@ -223,6 +249,15 @@ def check_and_update() -> bool:
     try:
         for rel, sha in plan:
             ok = False
+            if sha is None:
+                try:
+                    (ROOT / rel).unlink(missing_ok=True)
+                    ok = True
+                except OSError:
+                    ok = False
+                done += 1
+                ui.update(done, len(plan), rel)
+                continue
             url = f"{RAW}/{OWNER}/{REPO}/{branch}/" + urllib.parse.quote(rel)
             for _attempt in range(2):
                 try:
