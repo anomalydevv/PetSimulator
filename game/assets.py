@@ -11,9 +11,11 @@ PSM_FILES = (
     "explorer.psm", "cat.psm", "rabbit.psm", "fox.psm", "monkey.psm", "tiger.psm", "lion.psm",
     "dino.psm", "roach.psm", "centipede.psm", "scorpion.psm", "sandworm.psm",
     "parrot.psm", "gecko.psm", "anaconda.psm", "dragon.psm", "penguin.psm", "seal.psm",
-    "walrus.psm", "snowowl.psm", "polarbear.psm", "frostwyrm.psm", "gold_chest.psm", "gold_barrel.psm",
+    "walrus.psm", "snowowl.psm", "polarbear.psm", "frostwyrm.psm", "python.psm", "discord.psm",
+    "ddos.psm", "gold_chest.psm", "gold_barrel.psm",
     "egg_stand.psm", "egg_stand_royal.psm", "egg_stand_forest.psm", "egg_stand_desert.psm",
     "egg_stand_rainforest.psm", "egg_stand_ice.psm", "egg_stand_snow.psm", "egg_stand_frost.psm",
+    "egg_stand_digital.psm",
     "merchant_slot.psm", "merchant_skate.psm", "skateboard.psm",
     "gate_arch.psm", "lobby_platform.psm", "mine_gate.psm",
 )
@@ -25,6 +27,7 @@ PET_FILES = {
     "parrot": "parrot.psm", "gecko": "gecko.psm", "anaconda": "anaconda.psm", "dragon": "dragon.psm",
     "penguin": "penguin.psm", "seal": "seal.psm", "walrus": "walrus.psm",
     "snowowl": "snowowl.psm", "polarbear": "polarbear.psm", "frostwyrm": "frostwyrm.psm",
+    "python": "python.psm", "discord": "discord.psm", "ddos": "ddos.psm",
 }
 PET_PALETTES = {
     "cat": model_defs.CAT_PALETTES,
@@ -48,6 +51,9 @@ PET_PALETTES = {
     "snowowl": model_defs.SNOWOWL_PALETTES,
     "polarbear": model_defs.POLARBEAR_PALETTES,
     "frostwyrm": model_defs.FROSTWYRM_PALETTES,
+    "python": model_defs.PYTHON_PALETTES,
+    "discord": model_defs.DISCORD_PALETTES,
+    "ddos": model_defs.DDOS_PALETTES,
 }
 
 
@@ -100,6 +106,7 @@ class GameAssets:
         self.egg_stand_ice = self._prop(compiled["egg_stand_ice.psm"])
         self.egg_stand_snow = self._prop(compiled["egg_stand_snow.psm"])
         self.egg_stand_frost = self._prop(compiled["egg_stand_frost.psm"])
+        self.egg_stand_digital = self._prop(compiled["egg_stand_digital.psm"])
         self.merchant_slot = self._prop(compiled["merchant_slot.psm"])
         self.merchant_skate = self._prop(compiled["merchant_skate.psm"])
         self.skateboard = self._prop(compiled["skateboard.psm"])
@@ -109,6 +116,7 @@ class GameAssets:
             "forest": self.egg_stand_forest, "desert": self.egg_stand_desert,
             "rainforest": self.egg_stand_rainforest,
             "ice": self.egg_stand_ice, "snow": self.egg_stand_snow, "frost": self.egg_stand_frost,
+            "digital": self.egg_stand_digital,
         }
         self.lobby_platform = self._prop(compiled["lobby_platform.psm"])
         self.mine_gate = self._prop(compiled["mine_gate.psm"])
