@@ -15,12 +15,16 @@ from config import (
     MINE_REACH,
     PET_ATTACK_INTERVAL,
     RESPAWN_SECONDS,
+    SKATEBOARD_BOOST_SPEED,
+    SKATEBOARD_COST,
+    SKATEBOARD_SPEED,
 )
 from game import economy, layout, ui
 from game.render_base import to_rl_color
 from game.world_render import SKY_WORLD, draw_sky, rot_y_point
 
-PET_OFFSETS = ((-0.92, -0.70), (0.92, -0.86), (0.0, -1.52))
+PET_OFFSETS = ((-0.92, -0.70), (0.92, -0.86), (0.0, -1.52),
+               (-1.38, -0.18), (1.38, -0.18), (-0.95, -1.38), (0.95, -1.38), (0.0, -1.95), (-1.45, -1.05))
 PET_SLOT_COLORS = {
     "common": (236, 190, 132),
     "rare": (126, 178, 232),
@@ -60,6 +64,8 @@ PET_ATTACK_STYLE = {
     "lion": "roar", "dino": "stomp", "cat": "paw",
     "roach": "skitter", "centipede": "whip", "scorpion": "sting", "sandworm": "burrow",
     "parrot": "flyby", "gecko": "zap", "anaconda": "coil", "dragon": "fire",
+    "penguin": "dash", "seal": "spin", "walrus": "stomp",
+    "snowowl": "flyby", "polarbear": "roar", "frostwyrm": "fire",
 }
 PET_ATTACK_FX = {
     "rabbit": (
@@ -124,6 +130,30 @@ PET_ATTACK_FX = {
         {"kind": "fire", "color": (255, 140, 50), "radius": 2.6, "ttl": 0.60, "lines": 0},
         {"kind": "burst", "color": (255, 214, 96), "radius": 1.7, "ttl": 0.48, "lines": 8},
     ),
+    "penguin": (
+        {"kind": "ring", "color": (170, 225, 255), "radius": 1.15, "ttl": 0.42},
+        {"kind": "burst", "color": (205, 240, 255), "radius": 1.25, "ttl": 0.42, "lines": 7},
+    ),
+    "seal": (
+        {"kind": "burst", "color": (190, 220, 245), "radius": 1.25, "ttl": 0.44, "lines": 8},
+        {"kind": "ring", "color": (150, 190, 225), "radius": 1.05, "ttl": 0.42},
+    ),
+    "walrus": (
+        {"kind": "ring", "color": (235, 220, 195), "radius": 1.8, "ttl": 0.52},
+        {"kind": "burst", "color": (250, 240, 210), "radius": 1.45, "ttl": 0.46, "lines": 7},
+    ),
+    "snowowl": (
+        {"kind": "slash", "color": (220, 240, 255), "radius": 1.45, "ttl": 0.38, "lines": 3},
+        {"kind": "burst", "color": (245, 250, 255), "radius": 1.15, "ttl": 0.40, "lines": 6},
+    ),
+    "polarbear": (
+        {"kind": "ring", "color": (240, 248, 255), "radius": 1.9, "ttl": 0.54},
+        {"kind": "burst", "color": (255, 255, 255), "radius": 1.55, "ttl": 0.48, "lines": 8},
+    ),
+    "frostwyrm": (
+        {"kind": "frost", "color": (150, 225, 255), "radius": 2.6, "ttl": 0.60, "lines": 0},
+        {"kind": "burst", "color": (190, 240, 255), "radius": 1.7, "ttl": 0.48, "lines": 8},
+    ),
 }
 
 
@@ -172,6 +202,7 @@ class PlaySession:
         self.cam_dist = 10.8
 
         self.pause_open = False
+        self.leaderboard_open = False
         self.egg_panel_open = False
         self.egg_result = None
         self.egg_anim = 0.0
@@ -185,6 +216,7 @@ class PlaySession:
 
         self.pet_interval = float(PET_ATTACK_INTERVAL)
         self.pet_lunge = 0.0
+        self._skate_trail = 0.0
         self._pet_tracks: dict[tuple, list[float]] = {}
         self.inv_search = ""
         self.inv_filter = "all"
@@ -233,6 +265,17 @@ class PlaySession:
                     self.egg_queue.append(ev)
             elif kind == "gate_unlocked":
                 self._toast(f"Geçit açıldı! Orman bölgesine yürüyerek geçebilirsin.", "ok", 5.0)
+            elif kind == "ice_gate_unlocked":
+                self._toast(f"Buz geçidi açıldı! Buz dünyasına yürüyerek geçebilirsin.", "ok", 5.0)
+            elif kind == "slot_bought":
+                self._toast(ev.get("text", "Pet yuvası alındı!"), "ok", 4.2)
+            elif kind == "skateboard_updated":
+                self._toast(ev.get("text", "Kaykay güncellendi."), "ok", 3.6)
+            elif kind == "achievement":
+                cx, cz = float(ev.get("x") or layout.ICE_CENTER_X), float(ev.get("z") or layout.ICE_CENTER_Z)
+                self._spawn_sparkles((cx, 2.4, cz), count=42,
+                                     colors=[(170, 230, 255), (255, 255, 255), (120, 200, 255), (255, 224, 128)])
+                self._toast(ev.get("text", "Başarım kazanıldı!"), "ok", 7.0)
             elif kind == "action_err":
                 self._toast(ev.get("text", "İşlem yapılamadı."), "error", 3.6)
             elif kind == "pets_updated":
@@ -246,7 +289,10 @@ class PlaySession:
                     cx, cy, cz = self._node_center(node)
                     self._spawn_sparkles((cx, cy + 0.3, cz), count=14,
                                          colors=[(255, 224, 128), (255, 196, 64), (255, 244, 200)])
-                    self._toast(f"{node.get('name', 'Altın')} yeni bir yerde ortaya çıktı!", "info", 3.2)
+                    if node.get("id") == layout.CENTER_NODE_ID:
+                        self._toast("Buz Dünyası Merkez Yığını yeniden doldu!", "info", 3.6)
+                    else:
+                        self._toast(f"{node.get('name', 'Altın')} yeni bir yerde ortaya çıktı!", "info", 3.2)
             elif kind == "toast":
                 self._toast(ev.get("text", ""), "info", 3.5)
             elif kind == "error":
@@ -266,6 +312,7 @@ class PlaySession:
                     self.disconnected = True
                     self.error_detail = reason
                     self.pause_open = False
+                    self.leaderboard_open = False
                     self.egg_panel_open = False
                     self.egg_result = None
                     self.egg_queue = []
@@ -280,19 +327,23 @@ class PlaySession:
 
     def _node_center(self, node):
         kind, tier = self._node_visual(node)
+        factor = float(node.get("scale_factor") or 1.0) if node.get("huge") else 1.0
         if kind == "pile":
             heights = (0.42, 0.72, 1.0, 1.36, 1.8)
             h = heights[max(0, min(len(heights) - 1, tier))]
-            return (float(node["x"]), h * 0.62 + 0.25, float(node["z"]))
+            return (float(node["x"]), (h * 0.62 + 0.25) * factor, float(node["z"]))
         if kind == "chest":
-            return (float(node["x"]), 0.95, float(node["z"]))
+            return (float(node["x"]), 0.95 * factor, float(node["z"]))
         return (float(node["x"]), 1.05, float(node["z"]))
 
     def _node_radius(self, node) -> float:
         kind, tier = self._node_visual(node)
-        return {"pile": (0.85, 1.15, 1.5, 1.85, 2.35)[max(0, min(4, tier))],
-                "chest": (1.15, 1.25, 1.35)[max(0, min(2, tier))],
-                "barrel": (0.85, 0.92, 1.0)[max(0, min(2, tier))]}[kind]
+        r = {"pile": (0.85, 1.15, 1.5, 1.85, 2.35)[max(0, min(4, tier))],
+             "chest": (1.15, 1.25, 1.35)[max(0, min(2, tier))],
+             "barrel": (0.85, 0.92, 1.0)[max(0, min(2, tier))]}[kind]
+        if node.get("huge"):
+            r *= float(node.get("scale_factor") or 1.0)
+        return r
 
     def _me(self):
         snap = self.snapshot
@@ -309,6 +360,25 @@ class PlaySession:
     def _gate_unlocked(self) -> bool:
         world = (self.snapshot or {}).get("world") or {}
         return bool(world.get("gate_unlocked", False))
+
+    def _ice_gate_unlocked(self) -> bool:
+        world = (self.snapshot or {}).get("world") or {}
+        return bool(world.get("ice_gate_unlocked", False))
+
+    def _slot_limit(self, player=None) -> int:
+        p = player if player is not None else self._me()
+        if not p:
+            return MAX_EQUIPPED
+        if p.get("pet_slots") is not None:
+            try:
+                return max(1, int(p.get("pet_slots")))
+            except (TypeError, ValueError):
+                pass
+        return economy.slot_limit(p.get("pet_slot_bonus", 0))
+
+    def _local_skating(self) -> bool:
+        me = self._me()
+        return bool(me and me.get("skate"))
 
     def _open_egg_panel(self):
         """E: sadece envanter paneli açılır."""
@@ -402,7 +472,7 @@ class PlaySession:
                     gx, gy, gz = float(n["x"]), self.pos[1], float(n["z"])
                     break
         total = 0
-        for uid in me.get("equipped", [])[:MAX_EQUIPPED]:
+        for uid in me.get("equipped", [])[:self._slot_limit(me)]:
             pet = pets_by_uid.get(str(uid))
             if not pet:
                 continue
@@ -498,7 +568,13 @@ class PlaySession:
 
         esc = rl.is_key_pressed(rl.KEY_ESCAPE)
         e_key = rl.is_key_pressed(rl.KEY_E) and not ui.is_typing()
+        tab_key = rl.is_key_pressed(rl.KEY_TAB)
         enter = rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_KP_ENTER)
+        if (tab_key and not ui.is_typing() and self.egg_result is None
+                and not self.pause_open and not self.egg_panel_open):
+            self.leaderboard_open = not self.leaderboard_open
+            if self.leaderboard_open:
+                ui.clear_focus()
         if self.egg_result is not None:
             if esc or enter:
                 if self.egg_anim < EGG_ANIM_TIME:
@@ -520,6 +596,9 @@ class PlaySession:
                 self.egg_panel_open = False
                 self.crate_panel = None
                 ui.clear_focus()
+        elif self.leaderboard_open:
+            if esc:
+                self.leaderboard_open = False
         else:
             if esc:
                 self.pause_open = True
@@ -527,12 +606,18 @@ class PlaySession:
                 near_crate = layout.nearest_egg_crate(self.pos[0], self.pos[2])
                 if near_crate is not None:
                     self._open_crate_panel(near_crate)
+                elif layout.near_ice_gate(self.pos[0], self.pos[2]) and not self._ice_gate_unlocked():
+                    self.client.send_intent({"t": "unlock_ice_gate"})
                 elif layout.near_gate(self.pos[0], self.pos[2]) and not self._gate_unlocked():
                     self.client.send_intent({"t": "unlock_gate"})
+                elif layout.near_slot_merchant(self.pos[0], self.pos[2]):
+                    self.client.send_intent({"t": "buy_slot"})
+                elif layout.near_skate_merchant(self.pos[0], self.pos[2]):
+                    self.client.send_intent({"t": "skateboard"})
                 else:
                     self._open_egg_panel()
 
-        overlay = self.pause_open or self.egg_panel_open or self.egg_result is not None
+        overlay = self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
         if not overlay:
             self._update_movement_and_camera(dt)
         else:
@@ -563,10 +648,13 @@ class PlaySession:
             ln = math.hypot(dx, dz)
             if ln > 1e-6:
                 dx, dz = dx / ln, dz / ln
-                speed = 9.6 if rl.is_key_down(rl.KEY_LEFT_SHIFT) else 6.9
+                if self._local_skating():
+                    speed = SKATEBOARD_BOOST_SPEED if rl.is_key_down(rl.KEY_LEFT_SHIFT) else SKATEBOARD_SPEED
+                else:
+                    speed = 9.6 if rl.is_key_down(rl.KEY_LEFT_SHIFT) else 6.9
                 nx = self.pos[0] + dx * speed * dt
                 nz = self.pos[2] + dz * speed * dt
-                nx, nz = layout.resolve_player_position(nx, nz, self._gate_unlocked())
+                nx, nz = layout.resolve_player_position(nx, nz, self._gate_unlocked(), self._ice_gate_unlocked())
                 moved = math.hypot(nx - self.pos[0], nz - self.pos[2])
                 self.pos[0], self.pos[2] = nx, nz
                 target_yaw = math.degrees(math.atan2(dx, dz))
@@ -576,6 +664,23 @@ class PlaySession:
         self.moving = moving
         if moving:
             self.walk_phase += dt * 10.5
+            if self._local_skating():
+                # Kaykay izi: arkaya buz/kar serpintisi (yerde kalır; uçuş yok)
+                self._skate_trail += dt
+                back_x = self.pos[0] - math.sin(math.radians(self.yaw)) * 0.55
+                back_z = self.pos[2] - math.cos(math.radians(self.yaw)) * 0.55
+                while self._skate_trail >= 0.035:
+                    self._skate_trail -= 0.035
+                    for _ in range(2):
+                        self.sparkles.append({
+                            "x": back_x + random.uniform(-0.22, 0.22), "y": self.pos[1] + 0.10,
+                            "z": back_z + random.uniform(-0.22, 0.22),
+                            "vx": random.uniform(-0.7, 0.7), "vy": random.uniform(0.5, 1.5),
+                            "vz": random.uniform(-0.7, 0.7),
+                            "life": 0.0, "ttl": random.uniform(0.35, 0.7), "size": random.uniform(2.0, 4.0),
+                            "color": random.choice([(190, 230, 255), (255, 255, 255), (140, 210, 250)]),
+                        })
+                    del self.sparkles[:-260]
         ty = layout.ground_height(self.pos[0], self.pos[2])
         self.pos[1] += (ty - self.pos[1]) * min(1.0, dt * 14.0)
 
@@ -594,7 +699,7 @@ class PlaySession:
     def _update_hover(self):
         self.hovered_id = None
         self.hovered_point = None
-        if (self.pause_open or self.egg_panel_open or self.egg_result is not None
+        if (self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
                 or self.fatal_error or self.disconnected or not self.snapshot):
             return
         if any(point_in_rect(ui.UI.mx, ui.UI.my, rect) for rect in self._hud_blocks):
@@ -638,7 +743,7 @@ class PlaySession:
     def _draw_player_pets(self, p, px, py, pz, pyaw, t):
         """Petleri oyuncunun yanında gezdirir; tıklanan altın yakındaysa saldırtır."""
         pets_by_uid = {str(pet.get("uid")): pet for pet in p.get("pets", [])}
-        equipped = p.get("equipped", [])[:MAX_EQUIPPED]
+        equipped = p.get("equipped", [])[:self._slot_limit(p)]
         target_node = self._gold_node(p.get("target"))
         attack = False
         adx = adz = 0.0
@@ -802,7 +907,8 @@ class PlaySession:
                     pyaw = float(p["yaw"])
                     moving = bool(p.get("moving"))
                     phase = t * 9.5 + (sum(ord(ch) for ch in str(p.get("id"))) % 7)
-                self.renderer.draw_character(int(p.get("color", 0)), px, py, pz, pyaw, phase, moving, t)
+                self.renderer.draw_character(int(p.get("color", 0)), px, py, pz, pyaw, phase, moving, t,
+                                             skateboard=bool(p.get("skate")))
                 self._draw_player_pets(p, px, py, pz, pyaw, t)
             if self.hovered_id:
                 node = next((n for n in gold_nodes if n.get("id") == self.hovered_id), None)
@@ -825,6 +931,9 @@ class PlaySession:
         if (self.egg_result is not None and self.welcome is not None
                 and not self.fatal_error and not self.disconnected):
             self._draw_egg_modal()
+        if (self.leaderboard_open and self.egg_result is None and self.welcome is not None
+                and not self.fatal_error and not self.disconnected):
+            self._draw_leaderboard()
         if self.pause_open and self.welcome is not None and not self.fatal_error and not self.disconnected:
             self._draw_pause()
         if self.fatal_error or self.disconnected:
@@ -877,6 +986,8 @@ class PlaySession:
                 top = 1.3 * (1.0 + 0.07 * vtier)
             else:
                 top = 1.42 * (1.0 + 0.06 * vtier)
+            if node.get("huge"):
+                top *= float(node.get("scale_factor") or 1.0)
             pr = self._project(camera, float(node["x"]), top + 0.42, float(node["z"]), w, h)
             if pr is None:
                 continue
@@ -889,20 +1000,40 @@ class PlaySession:
                 self._draw_name_label(lb)
             else:
                 self._draw_gold_label(lb)
-        # Geçit tabelası (havada asılı)
-        gp = self._project(camera, layout.GATE_ARCH_X - 0.2, 4.4, layout.GATE_Z, w, h)
-        if gp is not None:
-            unlocked = self._gate_unlocked()
-            title = "ORMAN BÖLGESİ" if unlocked else "KİLİTLİ GEÇİT"
-            sub = ("Geçit açık · yürüyerek geç" if unlocked
-                   else f"{fmt_int(layout.GATE_COST)} altın ile açılır")
+        # Geçit ve tüccar tabelaları (havada asılı)
+        me = self._me() or {}
+        bonus = int(me.get("pet_slot_bonus", 0) or 0)
+        signs = [
+            (layout.GATE_ARCH_X - 0.2, 4.4, layout.GATE_Z,
+             "ORMAN BÖLGESİ" if self._gate_unlocked() else "KİLİTLİ GEÇİT",
+             "Geçit açık · yürüyerek geç" if self._gate_unlocked()
+             else f"{fmt_int(layout.GATE_COST)} altın ile açılır",
+             self._gate_unlocked(), ui.c((176, 236, 198))),
+            (layout.ICE_GATE_X, 4.4, layout.ICE_GATE_Z,
+             "BUZ DÜNYASI" if self._ice_gate_unlocked() else "KİLİTLİ BUZ GEÇİDİ",
+             "Geçit açık · yürüyerek geç" if self._ice_gate_unlocked()
+             else f"{fmt_int(layout.ICE_GATE_COST)} altın ile açılır",
+             self._ice_gate_unlocked(), ui.c((170, 225, 255))),
+        ]
+        if math.hypot(self.pos[0] - layout.SLOT_MERCHANT_X, self.pos[2] - layout.SLOT_MERCHANT_Z) <= 22.0:
+            signs.append((layout.SLOT_MERCHANT_X, 3.1, layout.SLOT_MERCHANT_Z, "PET YUVASI TÜCCARI",
+                          f"E: +1 yuva · {fmt_int(economy.slot_cost(bonus))} altın", True, ui.GOLD_BRIGHT))
+        if math.hypot(self.pos[0] - layout.SKATE_MERCHANT_X, self.pos[2] - layout.SKATE_MERCHANT_Z) <= 22.0:
+            skate_sub = ("E: kaykayı tak/çıkar" if me.get("has_skateboard")
+                         else f"E: kaykay al · {fmt_int(SKATEBOARD_COST)} altın")
+            signs.append((layout.SKATE_MERCHANT_X, 3.1, layout.SKATE_MERCHANT_Z, "KAYKAY TÜCCARI",
+                          skate_sub, True, ui.c((170, 225, 255))))
+        for sx3, sy3, sz3, title, sub, unlocked, title_col in signs:
+            gp = self._project(camera, sx3, sy3, sz3, w, h)
+            if gp is None:
+                continue
             tw = max(ui.measure(title, 15.0, "bold")[0], ui.measure(sub, 12.5, "body")[0])
             pw, ph_ = tw + 36.0, 52.0
             gx, gy = gp[0] - pw / 2.0, gp[1] - ph_
             fill = ui.c((22, 28, 24, 220)) if unlocked else ui.c((28, 22, 20, 236))
             border = ui.c((110, 200, 150, 190)) if unlocked else ui.c((255, 180, 78, 220))
             ui.panel(gx, gy, pw, ph_, fill=fill, border=border, radius=12.0, shadow=True, line=1.4)
-            ui.text_center(title, gp[0], gy + 7.0, 15.0, ui.c((176, 236, 198)) if unlocked else ui.GOLD,
+            ui.text_center(title, gp[0], gy + 7.0, 15.0, title_col if unlocked else ui.GOLD,
                            "bold", spacing=0.6)
             ui.text_center(sub, gp[0], gy + 28.0, 12.5, ui.CREAM_DIM, "body")
 
@@ -994,7 +1125,7 @@ class PlaySession:
                                   sy + math.sin(2 * math.pi * i / segs) * rry) for i in range(segs + 1)]
                 for i in range(segs):
                     rl.draw_line_ex(pts[i], pts[i + 1], max(1.2, 2.6 * (1.0 - t) * s), c)
-            elif fx["kind"] == "fire":
+            elif fx["kind"] in ("fire", "frost"):
                 po = self._project(camera, fx.get("ox", fx["x"]), fx.get("oy", fx["y"]), fx.get("oz", fx["z"]), w, h)
                 if po is None:
                     continue
@@ -1006,9 +1137,13 @@ class PlaySession:
                     py_ = oy_s + (sy - oy_s) * fk + sway * 30.0
                     rad = max(1.5, (rx * 0.055 + rx * 0.15 * fk) * s)
                     core_a = int(220 * (1.0 - 0.55 * t))
-                    rl.draw_circle(int(px_), int(py_), rad * 1.35, ui.c((230, 70, 36), int(core_a * 0.55)))
-                    rl.draw_circle(int(px_), int(py_), rad * 0.98, ui.c((255, 138, 44), core_a))
-                    rl.draw_circle(int(px_), int(py_), rad * 0.52, ui.c((255, 232, 130), min(255, int(core_a * 1.15))))
+                    if fx["kind"] == "frost":
+                        outer_c, mid_c, core_c = (70, 170, 240), (140, 220, 255), (240, 252, 255)
+                    else:
+                        outer_c, mid_c, core_c = (230, 70, 36), (255, 138, 44), (255, 232, 130)
+                    rl.draw_circle(int(px_), int(py_), rad * 1.35, ui.c(outer_c, int(core_a * 0.55)))
+                    rl.draw_circle(int(px_), int(py_), rad * 0.98, ui.c(mid_c, core_a))
+                    rl.draw_circle(int(px_), int(py_), rad * 0.52, ui.c(core_c, min(255, int(core_a * 1.15))))
             elif fx["kind"] == "slash":
                 grow = 0.45 + 0.75 * t
                 lines = max(1, fx.get("lines", 3))
@@ -1083,7 +1218,7 @@ class PlaySession:
         ui.text(gold_s, cx + 50.0, cy + 42.0, 30.0, ui.GOLD_BRIGHT, "title")
         gw, _ = ui.measure(gold_s, 30.0, "title")
         ui.text("ALTIN", cx + 54.0 + gw, cy + 64.0, 11.0, ui.MUTED, "bold")
-        gain = economy.click_gain(me.get("pets", []), me.get("equipped", []))
+        gain = economy.click_gain(me.get("pets", []), me.get("equipped", []), self._slot_limit(me))
         bw, bh = 150.0, 38.0
         bx, by = cx + cw - bw - 14.0, cy + 48.0
         ui.panel(bx, by, bw, bh, fill=ui.c((255, 196, 64, 24)), border=ui.c((255, 196, 64, 105)), radius=12.0)
@@ -1164,17 +1299,21 @@ class PlaySession:
             cur += kw + 6.0 + dw + 16.0
 
         # ---- Sağ alt: takılı pet yuvaları (tıklanınca panel açılır)
+        slot_n = self._slot_limit(me)
         qw, qh, gap = 58.0, 62.0, 8.0
-        qx = 1280.0 - 24.0 - (3 * qw + 2 * gap) - 46.0
+        if slot_n > 3:
+            qw = max(40.0, (560.0 - (slot_n - 1) * gap) / slot_n)
+        slots_w = slot_n * qw + (slot_n - 1) * gap
+        qx = 1280.0 - 24.0 - slots_w - 46.0
         qy = 720.0 - 24.0 - qh
         ui.panel(qx - 46.0, qy, 46.0, qh, fill=ui.c((19, 22, 28, 205)), border=ui.c((255, 255, 255, 28)), radius=12.0)
         ui.text_center("E", qx - 23.0, qy + 14.0, 17.0, ui.GOLD, "bold")
         ui.text_center("Petler", qx - 23.0, qy + 37.0, 9.5, ui.CREAM_DIM, "body")
-        blocks.append((qx - 46.0, qy, 3 * qw + 2 * gap + 46.0, qh))
+        blocks.append((qx - 46.0, qy, slots_w + 46.0, qh))
         hover_any = False
         pets_by_uid = {str(pet.get("uid")): pet for pet in me.get("pets", [])}
         equipped = me.get("equipped", [])
-        for i in range(MAX_EQUIPPED):
+        for i in range(slot_n):
             sx = qx + i * (qw + gap)
             hov = ui.hover(sx, qy, qw, qh)
             hover_any = hover_any or hov
@@ -1193,7 +1332,7 @@ class PlaySession:
                          border=ui.c((255, 255, 255, 44 if hov else 26)), radius=13.0, line=1.2)
                 ui.pet_icon(sx + qw / 2.0, qy + 26.0, 12.0, GRAY_PET_PALETTE, "cat", alpha=110)
                 ui.text_center("boş", sx + qw / 2.0, qy + 42.0, 11.0, ui.MUTED, "body")
-        modal_open = self.pause_open or self.egg_panel_open or self.egg_result is not None
+        modal_open = self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
         if hover_any and not modal_open and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
             self._open_egg_panel()
             self._hud_blocks = blocks
@@ -1210,6 +1349,15 @@ class PlaySession:
                 cname = str(cinfo.get("name", near_crate))
                 icon_pet = str(cinfo.get("icon_pet", "tavsan"))
                 prompt = (f"{cname}  ·  E ile aç", (30, 26, 18, 236), (255, 196, 64, 180), ui.GOLD_BRIGHT)
+            elif layout.near_ice_gate(self.pos[0], self.pos[2]) and not self._ice_gate_unlocked():
+                gold = int(me.get("gold", 0))
+                icon_pet = "ayaz_ejderi"
+                if gold >= layout.ICE_GATE_COST:
+                    prompt = (f"Buz Geçidini Aç  ·  E  ({fmt_int(layout.ICE_GATE_COST)} altın)",
+                              (18, 30, 42, 236), (140, 210, 250, 190), ui.c((190, 235, 255)))
+                else:
+                    prompt = (f"Buz geçidi kilitli  ·  {fmt_int(layout.ICE_GATE_COST)} altın gerekli (elinde {fmt_int(gold)})",
+                              (32, 22, 22, 236), (228, 110, 80, 190), ui.c((255, 170, 144)))
             elif layout.near_gate(self.pos[0], self.pos[2]) and not self._gate_unlocked():
                 gold = int(me.get("gold", 0))
                 icon_pet = "dragon"
@@ -1218,6 +1366,29 @@ class PlaySession:
                               (30, 26, 18, 236), (255, 196, 64, 190), ui.GOLD_BRIGHT)
                 else:
                     prompt = (f"Geçit kilitli  ·  {fmt_int(layout.GATE_COST)} altın gerekli (elinde {fmt_int(gold)})",
+                              (32, 22, 22, 236), (228, 110, 80, 190), ui.c((255, 170, 144)))
+            elif layout.near_slot_merchant(self.pos[0], self.pos[2]):
+                gold = int(me.get("gold", 0))
+                bonus = int(me.get("pet_slot_bonus", 0) or 0)
+                cost = economy.slot_cost(bonus)
+                icon_pet = "papagan"
+                if gold >= cost:
+                    prompt = (f"Pet Yuvası Tüccarı  ·  E: +1 yuva  ({fmt_int(cost)} altın)",
+                              (22, 34, 26, 236), (110, 200, 150, 190), ui.c((190, 240, 205)))
+                else:
+                    prompt = (f"Pet Yuvası Tüccarı  ·  sonraki yuva {fmt_int(cost)} altın (elinde {fmt_int(gold)})",
+                              (32, 22, 22, 236), (228, 110, 80, 190), ui.c((255, 170, 144)))
+            elif layout.near_skate_merchant(self.pos[0], self.pos[2]):
+                gold = int(me.get("gold", 0))
+                icon_pet = "penguen"
+                if me.get("has_skateboard"):
+                    prompt = (f"Kaykay Tüccarı  ·  E: kaykayı {'çıkar' if me.get('skate') else 'tak'}",
+                              (18, 30, 42, 236), (140, 210, 250, 190), ui.c((190, 235, 255)))
+                elif gold >= SKATEBOARD_COST:
+                    prompt = (f"Kaykay Tüccarı  ·  E: kaykay al  ({fmt_int(SKATEBOARD_COST)} altın)",
+                              (18, 30, 42, 236), (140, 210, 250, 190), ui.c((190, 235, 255)))
+                else:
+                    prompt = (f"Kaykay Tüccarı  ·  kaykay {fmt_int(SKATEBOARD_COST)} altın (elinde {fmt_int(gold)})",
                               (32, 22, 22, 236), (228, 110, 80, 190), ui.c((255, 170, 144)))
             if prompt is not None:
                 label, bg, brd, tcol = prompt
@@ -1256,17 +1427,22 @@ class PlaySession:
             ui.clear_focus()
             return
 
-        equipped = [str(u) for u in me.get("equipped", [])][:MAX_EQUIPPED]
+        slot_limit = self._slot_limit(me)
+        equipped = [str(u) for u in me.get("equipped", [])][:slot_limit]
         pets = list(me.get("pets", []))
         by_uid = {str(pet.get("uid")): pet for pet in pets}
+        bonus_slots = int(me.get("pet_slot_bonus", 0) or 0)
         ui.text("TAKILI PETLER", px + 30.0, py + 88.0, 13.0, ui.GOLD, "bold", spacing=1.2)
-        ui.text_right(f"{len(equipped)}/{MAX_EQUIPPED} yuva dolu", px + pw - 30.0, py + 88.0, 13.0, ui.MUTED,
-                      "body")
+        ui.text_right(f"{len(equipped)}/{slot_limit} yuva dolu  ·  sonraki yuva "
+                      f"{fmt_int(economy.slot_cost(bonus_slots))} (orman tüccarı)",
+                      px + pw - 30.0, py + 88.0, 13.0, ui.MUTED, "body")
         card_w = (pw - 56.0 - 24.0) / 3.0
-        cy = py + 112.0
         card_h = 122.0
-        for slot in range(MAX_EQUIPPED):
-            sx = px + 28.0 + slot * (card_w + 12.0)
+        eq_cols = 3
+        eq_rows = max(1, (slot_limit + eq_cols - 1) // eq_cols)
+        for slot in range(slot_limit):
+            sx = px + 28.0 + (slot % eq_cols) * (card_w + 12.0)
+            cy = py + 112.0 + (slot // eq_cols) * (card_h + 10.0)
             uid = equipped[slot] if slot < len(equipped) else None
             pet = by_uid.get(uid) if uid else None
             if pet:
@@ -1301,6 +1477,8 @@ class PlaySession:
                 ui.text_center(f"{slot + 1}. yuva", sx + card_w / 2.0, cy + 99.0, 11.0, ui.c((120, 116, 108)),
                                "body")
 
+        inv_y = py + 112.0 + eq_rows * (card_h + 10.0) + 4.0
+
         # ---- Envanter: kategori sekmeleri + arama + nadirliğe göre sıralı liste
         all_inv = economy.inventory(pets, equipped)
         q = self.inv_search.strip().lower()
@@ -1315,7 +1493,10 @@ class PlaySession:
                                  ("roach", "Hamam Böceği"), ("centipede", "Kırkayak"),
                                  ("scorpion", "Akrep"), ("sandworm", "Kum Solucanı"),
                                  ("parrot", "Papağan"), ("gecko", "Gekko"),
-                                 ("anaconda", "Anakonda"), ("dragon", "Ejderha")):
+                                 ("anaconda", "Anakonda"), ("dragon", "Ejderha"),
+                                 ("penguin", "Penguen"), ("seal", "Fok"), ("walrus", "Mors"),
+                                 ("snowowl", "Kar Baykuşu"), ("polarbear", "Kutup Ayısı"),
+                                 ("frostwyrm", "Ayaz Ejderi")):
             if counts.get(sp_key, 0) > 0 or self.inv_filter == sp_key:
                 categories.append((sp_key, sp_label))
         if self.inv_filter not in {key for key, _lbl in categories}:
@@ -1330,18 +1511,18 @@ class PlaySession:
             filtered.append(pet)
         filtered.sort(key=lambda p: (-economy.rarity_rank(p.get("rarity", "common")),
                                      -int(p.get("bonus", 0)), str(p.get("name", "")), str(p.get("uid", ""))))
-        ui.text("ENVANTER", px + 30.0, py + 246.0, 13.0, ui.GOLD, "bold", spacing=1.2)
+        ui.text("ENVANTER", px + 30.0, inv_y, 13.0, ui.GOLD, "bold", spacing=1.2)
         search_w = 220.0
         search_x = px + pw - 28.0 - search_w
-        ui.text_right(f"{len(filtered)}/{len(all_inv)} pet  ·  nadirliğe göre sıralı", search_x - 12.0, py + 248.0,
+        ui.text_right(f"{len(filtered)}/{len(all_inv)} pet  ·  nadirliğe göre sıralı", search_x - 12.0, inv_y + 2.0,
                       11.5, ui.MUTED, "body")
-        self.inv_search, search_submit = ui.text_input("inv_search", search_x, py + 240.0, search_w, 30.0,
-                                                       self.inv_search, placeholder="Pet ara...", max_len=18,
-                                                       size=13.0)
+        self.inv_search, search_submit = ui.text_input("inv_search", search_x, inv_y - 6.0, search_w, 30.0,
+                                                        self.inv_search, placeholder="Pet ara...", max_len=18,
+                                                        size=13.0)
         if search_submit:
             ui.clear_focus()
         chip_x = px + 28.0
-        chip_y = py + 276.0
+        chip_y = inv_y + 30.0
         for key, lbl in categories:
             cw_ = max(46.0, ui.measure(lbl, 11.0, "bold")[0] + 16.0)
             if chip_x + cw_ > px + pw - 28.0:
@@ -1351,7 +1532,8 @@ class PlaySession:
                 self.inv_filter = key
                 self.egg_scroll = 0.0
             chip_x += cw_ + 5.0
-        area_x, area_y, area_w, area_h = px + 28.0, py + 314.0, pw - 56.0, 336.0
+        area_x, area_y, area_w = px + 28.0, inv_y + 68.0, pw - 56.0
+        area_h = max(110.0, (py + ph - 24.0) - area_y)
         col_gap, row_gap = 12.0, 10.0
         icw = (area_w - col_gap) / 2.0
         ich = 74.0
@@ -1400,7 +1582,7 @@ class PlaySession:
                 ui.text(f"Satış: {economy.pet_sell_price(pet)} altın", card_x + 62.0, card_y + 49.0, 10.5,
                         ui.MUTED, "body")
                 if ui.button(f"equip_{uid}", card_x + icw - 142.0, card_y + 20.0, 62.0, 34.0, "Tak",
-                             variant="primary", size=13.0, radius=9.0, enabled=len(equipped) < MAX_EQUIPPED):
+                             variant="primary", size=13.0, radius=9.0, enabled=len(equipped) < slot_limit):
                     clicked_uid = uid
                 if ui.button(f"sell_{uid}", card_x + icw - 74.0, card_y + 20.0, 64.0, 34.0, "Sat",
                              variant="secondary", size=13.0, radius=9.0):
@@ -1412,7 +1594,7 @@ class PlaySession:
             if sell_uid is not None:
                 self.client.send_intent({"t": "sell", "pet": sell_uid})
                 return
-            if max_scroll > 0.5:
+            if max_scroll > 0.5 and area_y + area_h + 20.0 < py + ph:
                 ui.text_center("Fare tekerleği ile kaydır", px + pw / 2.0, area_y + area_h + 8.0, 11.0, ui.MUTED,
                                "body")
 
@@ -1624,11 +1806,12 @@ class PlaySession:
         lines = ui.wrap_text(info.get("desc", ""), 14.0, 390.0, "body")
         for i, ln in enumerate(lines[:2]):
             ui.text_center(ln, 640.0, py + 354.0 + i * 20.0, 14.0, ui.CREAM_DIM, "body")
+        modal_limit = int(ev.get("pet_slots") or self._slot_limit())
         if ev.get("auto_equipped"):
-            status = f"Otomatik takıldı  ·  {len(ev.get('equipped', []))}/{MAX_EQUIPPED} yuva dolu"
+            status = f"Otomatik takıldı  ·  {len(ev.get('equipped', []))}/{modal_limit} yuva dolu"
             scol = ui.TEAL
         else:
-            status = "Envanterde bekliyor  ·  yuvalar dolu (en fazla 3 pet takılır)"
+            status = f"Envanterde bekliyor  ·  yuvalar dolu (en fazla {modal_limit} pet takılır)"
             scol = ui.GOLD
         ui.text_center(status, 640.0, py + 399.0, 13.0, scol, "bold")
         me = self._me() or {}
@@ -1640,6 +1823,74 @@ class PlaySession:
                      f"Bir Daha Aç  ·  {crate_cost} altın", variant="secondary", enabled=can_again, size=16.0):
             self.client.send_intent({"t": "buy_egg", "crate": crate_id})
             self._close_egg_result()
+
+    # ------------------------------------------------------------- liderlik tablosu
+    def _draw_leaderboard(self):
+        snap = self.snapshot or {}
+        players = list(snap.get("players", []))
+        players.sort(key=lambda p: (-int(p.get("gold", 0) or 0), str(p.get("name", ""))))
+        world = snap.get("world") or {}
+        rows = max(1, len(players))
+        pw, ph = 664.0, 150.0 + rows * 56.0 + 48.0
+        px, py = 640.0 - pw / 2.0, max(22.0, (720.0 - ph) / 2.0)
+        ui.scrim(130)
+        ui.panel(px, py, pw, ph, fill=ui.c((22, 26, 33, 252)), border=ui.c((255, 196, 64, 110)), radius=22.0,
+                 shadow=True, line=1.4)
+        ui.text_center("LİDERLİK TABLOSU", 640.0, py + 18.0, 30.0, ui.CREAM, "title")
+        ui.text_center(f"{world.get('name', 'Dünya')}  ·  altına göre sıralı  ·  Tab ile kapat",
+                       640.0, py + 60.0, 12.5, ui.MUTED, "body")
+        if ui.button("leaderboard_close", px + pw - 142.0, py + 16.0, 114.0, 36.0, "Kapat  [Tab]",
+                     variant="secondary", size=13.5):
+            self.leaderboard_open = False
+            ui.clear_focus()
+            return
+        col_rank_x = px + 34.0
+        col_name_x = px + 104.0
+        col_gold_x = px + 330.0
+        col_pet_x = px + 470.0
+        col_gain_x = px + pw - 30.0
+        head_y = py + 92.0
+        ui.text("SIRA", col_rank_x, head_y, 12.0, ui.GOLD, "bold", spacing=1.0)
+        ui.text("OYUNCU", col_name_x, head_y, 12.0, ui.GOLD, "bold", spacing=1.0)
+        ui.text("ALTIN", col_gold_x, head_y, 12.0, ui.GOLD, "bold", spacing=1.0)
+        ui.text("PETLER", col_pet_x, head_y, 12.0, ui.GOLD, "bold", spacing=1.0)
+        ui.text_right("TIK GÜCÜ", col_gain_x, head_y, 12.0, ui.GOLD, "bold", spacing=1.0)
+        ui.line(px + 28.0, head_y + 24.0, px + pw - 28.0, head_y + 24.0, ui.c((255, 255, 255, 36)), 1.0)
+        rank_colors = {1: (255, 196, 64), 2: (196, 208, 224), 3: (216, 150, 92)}
+        ry = head_y + 34.0
+        if not players:
+            ui.text_center("Oyuncu verisi bekleniyor...", 640.0, ry + 12.0, 14.0, ui.CREAM_DIM, "body")
+            ry += 56.0
+        for idx, p in enumerate(players, start=1):
+            is_me = str(p.get("id")) == str(self.player_id)
+            h = 48.0
+            fill = ui.c((255, 196, 64, 26)) if is_me else ui.c((255, 255, 255, 10))
+            brd = ui.c((255, 196, 64, 170)) if is_me else ui.c((255, 255, 255, 26))
+            ui.panel(px + 24.0, ry, pw - 48.0, h, fill=fill, border=brd, radius=12.0, line=1.2)
+            rcol = rank_colors.get(idx, (148, 140, 128))
+            cxr, cyr = col_rank_x + 16.0, ry + h / 2.0
+            rl.draw_circle(int(ui.UI.ox + cxr * ui.UI.s), int(ui.UI.oy + cyr * ui.UI.s), 17.0 * ui.UI.s,
+                           ui.c((rcol[0], rcol[1], rcol[2], 235)))
+            ui.text_center(str(idx), cxr, cyr - 9.0, 15.0, ui.INK, "bold")
+            name = str(p.get("name", "Oyuncu"))
+            if len(name) > 16:
+                name = name[:15] + "…"
+            if is_me:
+                name += "  ·  SEN"
+            pcol = PLAYER_COLORS[int(p.get("color", 0) or 0) % len(PLAYER_COLORS)]
+            rl.draw_circle(int(ui.UI.ox + (col_name_x + 6.0) * ui.UI.s), int(ui.UI.oy + (ry + 24.0) * ui.UI.s),
+                           5.0 * ui.UI.s, to_rl_color(pcol))
+            ui.text(name, col_name_x + 18.0, ry + 13.0, 16.0, ui.CREAM, "bold")
+            ui.coin(col_gold_x + 10.0, ry + 24.0, 9.0)
+            ui.text(fmt_int(p.get("gold", 0)), col_gold_x + 26.0, ry + 11.0, 17.0, ui.GOLD_BRIGHT, "bold")
+            pets = p.get("pets", []) or []
+            equipped = p.get("equipped", []) or []
+            ui.text(f"{len(pets)} pet  ·  {len(equipped)} takılı", col_pet_x, ry + 14.0, 13.5,
+                    ui.CREAM_DIM, "body")
+            gain = economy.click_gain(pets, equipped, self._slot_limit(p))
+            ui.text_right(f"+{gain}", col_gain_x, ry + 13.0, 16.0, ui.CREAM, "bold")
+            ry += h + 8.0
+        ui.text_center("Kapatmak için Tab tuşuna tekrar bas", 640.0, py + ph - 34.0, 12.0, ui.MUTED, "body")
 
     # ------------------------------------------------------------- duraklatma
     def _draw_pause(self):
@@ -1654,7 +1905,7 @@ class PlaySession:
         ui.line(px + 28.0, py + 110.0, px + pw - 28.0, py + 110.0, ui.c((255, 255, 255, 30)), 1.0)
         rows = [("W A S D", "Hareket et (Shift: hızlı koş)"), ("Sağ Tık + Sürükle", "Kamerayı döndür"),
                 ("Fare Tekerleği", "Yakınlaş / uzaklaş"), ("Sol Tık", "Yakındaki altın yığınına vur"),
-                ("E", "Envanter · kasa · geçit (bağlama göre)"), ("ESC", "Duraklat / devam et")]
+                ("E · Tab", "Envanter / kasa / geçit · liderlik tablosu"), ("ESC", "Duraklat / devam et")]
         for i, (k, d) in enumerate(rows):
             yy = py + 124.0 + i * 26.0
             ui.text(k, px + 34.0, yy, 13.0, ui.GOLD, "bold")
@@ -1709,17 +1960,18 @@ class PlaySession:
             return
         if self.pause_open or self.egg_result is not None:
             return
-        y = 76.0 if self.welcome is not None else 24.0
+        # Bildirimler solda, oyuncu kartının altında görünür
+        y = 134.0 if self.welcome is not None else 24.0
         if self.egg_panel_open:
-            # Pet paneli açıkken yalnızca en yeni bildirim, panelin alt kenarında görünür
+            # Pet paneli açıkken yalnızca en yeni bildirim, sol altta görünür
             item = self.toasts[-1]
-            ui.toast_box(item["text"], 640.0, 666.0, kind=item["kind"], max_width=560.0)
+            ui.toast_box(item["text"], 0.0, 666.0, kind=item["kind"], max_width=560.0, left=24.0)
             return
         for item in self.toasts[-4:]:
             age = item["age"]
             if age < 0.18:
                 y += (1.0 - age / 0.18) * 8.0
-            h = ui.toast_box(item["text"], 640.0, y, kind=item["kind"], max_width=580.0)
+            h = ui.toast_box(item["text"], 0.0, y, kind=item["kind"], max_width=580.0, left=24.0)
             y += h + 8.0
 
     # ------------------------------------------------------------- çıkış
