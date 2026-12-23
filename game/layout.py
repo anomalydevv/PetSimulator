@@ -7,7 +7,10 @@ kilitli geçit 150K altınla açılınca fiziksel olarak yürüyerek geçilen Ya
 Ormanı bölgesine ulaşılır; orada daha fazla altın ve Yağmur Ormanı Kasası vardır.
 Ormanın kuzeyindeki ikinci geçit 750K altınla açılır ve Buz Dünyası'na ulaşılır;
 orada 3 buz kasası, kaykay tüccarı ve tam ortada dev bir para yığını bulunur.
-Yeni dünyalar bu zincire eklenir: ana dünya -> orman -> buz (geçitler sırayla açılır).
+Buzun kuzeyindeki üçüncü geçit 2.5M altınla açılır ve mavi-siyah temalı Dijital
+Dünya'ya ulaşılır; zeminde 1/0 desenleri, tam ortada dev bir sandık ve Dijital
+Yumurta kasası vardır. Yeni dünyalar bu zincire eklenir: ana -> orman -> buz ->
+dijital (geçitler sırayla açılır).
 """
 from __future__ import annotations
 
@@ -88,6 +91,25 @@ ICE_GATE_CORRIDOR_HALF = 1.85
 ICE_GATE_COST = 750_000
 ICE_GATE_REACH = 5.2
 
+# Dijital dünya bölgesi (buzun kuzeyinde, fiziksel olarak yürünen alan)
+DIGI_MIN_X = FOREST_MIN_X
+DIGI_MAX_X = FOREST_MAX_X
+DIGI_MIN_Z = -94.0
+DIGI_MAX_Z = -56.2
+DIGI_CENTER_X = (DIGI_MIN_X + DIGI_MAX_X) / 2.0
+DIGI_CENTER_Z = (DIGI_MIN_Z + DIGI_MAX_Z) / 2.0
+DIGI_CRATE_X = 66.0
+DIGI_CRATE_Z = -62.0
+DIGI_CRATE_RADIUS = 1.25
+DIGI_CENTER_CHEST_ID = "d555"
+
+# Buz kuzeyindeki dijital geçit (2.5M)
+DIGI_GATE_X = DIGI_CENTER_X
+DIGI_GATE_Z = -55.1
+DIGI_GATE_CORRIDOR_HALF = 1.85
+DIGI_GATE_COST = 2_500_000
+DIGI_GATE_REACH = 5.2
+
 # Tüccarlar: ormanda pet yuvası tüccarı, buzda kaykay tüccarı
 SLOT_MERCHANT_X = 64.0
 SLOT_MERCHANT_Z = 20.0
@@ -106,6 +128,7 @@ CRATE_POSITIONS = {
     "ice": (ICE_CRATE_XS[0], ICE_CRATE_Z),
     "snow": (ICE_CRATE_XS[1], ICE_CRATE_Z),
     "frost": (ICE_CRATE_XS[2], ICE_CRATE_Z),
+    "digital": (DIGI_CRATE_X, DIGI_CRATE_Z),
 }
 CRATE_RADII = {
     "standart": EGG_STAND_RADII[0],
@@ -116,6 +139,7 @@ CRATE_RADII = {
     "ice": ICE_CRATE_RADIUS,
     "snow": ICE_CRATE_RADIUS,
     "frost": ICE_CRATE_RADIUS,
+    "digital": DIGI_CRATE_RADIUS,
 }
 
 # --------------------------------------------------------------------------- altın seviyeleri
@@ -141,10 +165,16 @@ ICE_GOLD_COUNTS = {
     "chest": {1: 2, 2: 3},
     "barrel": {2: 3},
 }
+DIGITAL_GOLD_COUNTS = {
+    "pile": {3: 4, 4: 3},
+    "chest": {1: 3, 2: 3},
+    "barrel": {2: 3},
+}
 # Her yeni dünyada altınların boyu büyümez; yalnızca Value (kapasitesi) artar.
-ZONE_VALUE_MULT = {"main": 1, "forest": 4, "ice": 12}
+ZONE_VALUE_MULT = {"main": 1, "forest": 4, "ice": 12, "digital": 40}
 HUGE_CHEST_VALUE_FACTOR = 3
 CENTER_PILE_VALUE_FACTOR = 20
+DIGITAL_CHEST_VALUE_FACTOR = 20
 GOLD_TOTAL = sum(sum(v.values()) for v in GOLD_COUNTS.values())
 
 
@@ -193,6 +223,16 @@ def in_ice_corridor(x: float, z: float, margin: float = 0.0) -> bool:
             and ICE_MAX_Z - margin <= z <= FOREST_MIN_Z + margin)
 
 
+def inside_digital(x: float, z: float, margin: float = 0.0) -> bool:
+    return (DIGI_MIN_X - margin <= x <= DIGI_MAX_X + margin
+            and DIGI_MIN_Z - margin <= z <= DIGI_MAX_Z + margin)
+
+
+def in_digital_corridor(x: float, z: float, margin: float = 0.0) -> bool:
+    return (abs(x - DIGI_GATE_X) <= DIGI_GATE_CORRIDOR_HALF + margin
+            and DIGI_MAX_Z - margin <= z <= ICE_MIN_Z + margin)
+
+
 def ground_height(x: float, z: float) -> float:
     dx = x - LOBBY_X
     dz = z - LOBBY_Z
@@ -229,7 +269,8 @@ def _clamp_rect(x, z, rect):
     return min(max(x, x0), x1), min(max(z, z0), z1)
 
 
-def _allowed_regions(gate_unlocked: bool, ice_gate_unlocked: bool = False) -> list[tuple[float, float, float, float]]:
+def _allowed_regions(gate_unlocked: bool, ice_gate_unlocked: bool = False,
+                     digital_gate_unlocked: bool = False) -> list[tuple[float, float, float, float]]:
     regs = [(-HALF_X, HALF_X, MIN_Z, MAX_Z)]
     if gate_unlocked:
         regs.append((HALF_X - 0.15, FOREST_MIN_X + 0.4, GATE_Z - GATE_CORRIDOR_HALF, GATE_Z + GATE_CORRIDOR_HALF))
@@ -238,11 +279,16 @@ def _allowed_regions(gate_unlocked: bool, ice_gate_unlocked: bool = False) -> li
             regs.append((ICE_GATE_X - ICE_GATE_CORRIDOR_HALF, ICE_GATE_X + ICE_GATE_CORRIDOR_HALF,
                          ICE_MAX_Z - 0.4, FOREST_MIN_Z + 0.4))
             regs.append((ICE_MIN_X, ICE_MAX_X, ICE_MIN_Z, ICE_MAX_Z))
+            if digital_gate_unlocked:
+                regs.append((DIGI_GATE_X - DIGI_GATE_CORRIDOR_HALF, DIGI_GATE_X + DIGI_GATE_CORRIDOR_HALF,
+                             DIGI_MAX_Z - 0.4, ICE_MIN_Z + 0.4))
+                regs.append((DIGI_MIN_X, DIGI_MAX_X, DIGI_MIN_Z, DIGI_MAX_Z))
     return regs
 
 
-def _resolve_bounds(x: float, z: float, gate_unlocked: bool, ice_gate_unlocked: bool = False) -> tuple[float, float]:
-    regs = _allowed_regions(gate_unlocked, ice_gate_unlocked)
+def _resolve_bounds(x: float, z: float, gate_unlocked: bool, ice_gate_unlocked: bool = False,
+                    digital_gate_unlocked: bool = False) -> tuple[float, float]:
+    regs = _allowed_regions(gate_unlocked, ice_gate_unlocked, digital_gate_unlocked)
     for x0, x1, z0, z1 in regs:
         if x0 <= x <= x1 and z0 <= z <= z1:
             return x, z
@@ -258,10 +304,11 @@ def _resolve_bounds(x: float, z: float, gate_unlocked: bool, ice_gate_unlocked: 
 
 
 def resolve_player_position(x: float, z: float, gate_unlocked: bool = False,
-                            ice_gate_unlocked: bool = False) -> tuple[float, float]:
-    x, z = _resolve_bounds(float(x), float(z), gate_unlocked, ice_gate_unlocked)
+                            ice_gate_unlocked: bool = False,
+                            digital_gate_unlocked: bool = False) -> tuple[float, float]:
+    x, z = _resolve_bounds(float(x), float(z), gate_unlocked, ice_gate_unlocked, digital_gate_unlocked)
     x, z = resolve_obstacles(x, z)
-    x, z = _resolve_bounds(x, z, gate_unlocked, ice_gate_unlocked)
+    x, z = _resolve_bounds(x, z, gate_unlocked, ice_gate_unlocked, digital_gate_unlocked)
     return x, z
 
 
@@ -271,6 +318,10 @@ def near_gate(x: float, z: float) -> bool:
 
 def near_ice_gate(x: float, z: float) -> bool:
     return math.hypot(x - ICE_GATE_X, z - ICE_GATE_Z) <= ICE_GATE_REACH
+
+
+def near_digital_gate(x: float, z: float) -> bool:
+    return math.hypot(x - DIGI_GATE_X, z - DIGI_GATE_Z) <= DIGI_GATE_REACH
 
 
 def near_slot_merchant(x: float, z: float, radius: float = MERCHANT_REACH) -> bool:
@@ -381,6 +432,26 @@ def build_gold_specs() -> list[dict]:
         "value_factor": CENTER_PILE_VALUE_FACTOR, "scale_factor": 2.4,
         "fixed_x": ICE_CENTER_X, "fixed_z": ICE_CENTER_Z,
     })
+    didx = 0
+    for kind in ("pile", "chest", "barrel"):
+        counts = DIGITAL_GOLD_COUNTS[kind]
+        for tier in sorted(counts):
+            for _ in range(counts[tier]):
+                didx += 1
+                specs.append({
+                    "id": f"d{didx:03d}", "kind": kind, "tier": int(tier),
+                    "name": gold_name(kind, tier), "capacity": _zone_capacity("digital", kind, tier),
+                    "zone": "digital",
+                })
+    # Dijital dünyanın tam ortasındaki sabit dev sandık
+    specs.append({
+        "id": DIGI_CENTER_CHEST_ID, "kind": "chest", "tier": 2,
+        "name": "Dijital Ana Sandık",
+        "capacity": _zone_capacity("digital", "chest", 2, DIGITAL_CHEST_VALUE_FACTOR),
+        "zone": "digital", "huge": True, "fixed": True,
+        "value_factor": DIGITAL_CHEST_VALUE_FACTOR, "scale_factor": 2.4,
+        "fixed_x": DIGI_CENTER_X, "fixed_z": DIGI_CENTER_Z,
+    })
     return specs
 
 
@@ -418,6 +489,20 @@ def _ice_clearance_ok(x: float, z: float) -> bool:
         return False
     if abs(x - ICE_GATE_X) < 5.0 and z > ICE_MAX_Z - 7.0:  # giriş yolu açık kalsın
         return False
+    if abs(x - DIGI_GATE_X) < 5.0 and z < ICE_MIN_Z + 7.0:  # dijital geçit çıkışı açık kalsın
+        return False
+    return True
+
+
+def _digital_clearance_ok(x: float, z: float) -> bool:
+    if not (DIGI_MIN_X + 2.6 <= x <= DIGI_MAX_X - 2.6 and DIGI_MIN_Z + 2.6 <= z <= DIGI_MAX_Z - 2.6):
+        return False
+    if math.hypot(x - DIGI_CRATE_X, z - DIGI_CRATE_Z) < 7.0:
+        return False
+    if math.hypot(x - DIGI_CENTER_X, z - DIGI_CENTER_Z) < 8.0:  # merkez sandığı çevresi açık
+        return False
+    if abs(x - DIGI_GATE_X) < 5.0 and z > DIGI_MAX_Z - 7.0:  # giriş yolu açık kalsın
+        return False
     return True
 
 
@@ -426,6 +511,8 @@ def _zone_clearance_ok(zone: str, x: float, z: float) -> bool:
         return _forest_clearance_ok(x, z)
     if zone == "ice":
         return _ice_clearance_ok(x, z)
+    if zone == "digital":
+        return _digital_clearance_ok(x, z)
     return _lobby_clearance_ok(x, z)
 
 
@@ -440,6 +527,10 @@ def pick_gold_position(rng: random.Random, occupied: list[tuple[float, float]],
         x_lo, x_hi = ICE_MIN_X + 4.0, ICE_MAX_X - 4.0
         z_lo, z_hi = ICE_MIN_Z + 4.0, ICE_MAX_Z - 4.0
         ok_fn = _ice_clearance_ok
+    elif zone == "digital":
+        x_lo, x_hi = DIGI_MIN_X + 4.0, DIGI_MAX_X - 4.0
+        z_lo, z_hi = DIGI_MIN_Z + 4.0, DIGI_MAX_Z - 4.0
+        ok_fn = _digital_clearance_ok
     else:
         x_lo, x_hi = -48.0, 48.0
         z_lo, z_hi = -50.0, 47.0
@@ -463,6 +554,8 @@ def pick_gold_position(rng: random.Random, occupied: list[tuple[float, float]],
         return (72.0, -4.0)
     if zone == "ice":
         return (ICE_CENTER_X - 14.0, ICE_CENTER_Z)
+    if zone == "digital":
+        return (DIGI_CENTER_X - 14.0, DIGI_CENTER_Z)
     return (0.0, -20.0)
 
 
@@ -515,7 +608,7 @@ def normalize_saved_gold(saved: object, seed: int) -> list[dict]:
         cap = int(spec["capacity"])
         amount = max(0, min(cap, amount))
         # Eski kayıtlarda orman/buz düğümleri yoksa/konum geçersizse temel konumu kullan
-        if zone in ("forest", "ice") and ("x" not in old or "z" not in old):
+        if zone in ("forest", "ice", "digital") and ("x" not in old or "z" not in old):
             x, z = fallback["x"], fallback["z"]
         if spec.get("fixed"):
             x, z = float(spec["fixed_x"]), float(spec["fixed_z"])
