@@ -6,7 +6,7 @@ import random
 from collections import OrderedDict
 
 from config import (
-    CLICK_BASE, EGG_COST, FOREST_EGG_COST, FROST_EGG_COST, ICE_EGG_COST,
+    CLICK_BASE, DIGITAL_EGG_COST, EGG_COST, FOREST_EGG_COST, FROST_EGG_COST, ICE_EGG_COST,
     MAX_EQUIPPED, PET_SLOT_BASE_COST, PET_SLOT_COST_STEP, ROYAL_EGG_COST, SNOW_EGG_COST,
 )
 
@@ -198,6 +198,25 @@ PETS = OrderedDict([
         "bonus": 2100, "weight": 15, "palette": "mythic", "crate": "frost",
         "desc": "Ayaz Yumurtası'nın en nadir mythic devi. Tıklama başına +2100 altın!",
     }),
+    # ------------------------------------------------------------------ Dijital dünya petleri
+    ("python_pet", {
+        "id": "python_pet", "name": "Python", "model": "python", "rarity": "rare", "rarity_name": "Nadir",
+        "rarity_color": (126, 178, 232), "text_color": (16, 34, 60),
+        "bonus": 2800, "weight": 62, "palette": "rare", "crate": "digital",
+        "desc": "Dijital Yumurta'nın kod yılanı Python. Tıklama başına +2800 altın.",
+    }),
+    ("discord_pet", {
+        "id": "discord_pet", "name": "Discord", "model": "discord", "rarity": "legendary", "rarity_name": "Efsanevi",
+        "rarity_color": (255, 204, 80), "text_color": (62, 38, 4),
+        "bonus": 5200, "weight": 30, "palette": "legendary", "crate": "digital",
+        "desc": "Mor ışıltılı efsanevi Discord yaratığı. Tıklama başına +5200 altın!",
+    }),
+    ("ddos_pet", {
+        "id": "ddos_pet", "name": "DDOS", "model": "ddos", "rarity": "mythic", "rarity_name": "Mythic",
+        "rarity_color": (255, 92, 138), "text_color": (58, 8, 28),
+        "bonus": 9800, "weight": 8, "palette": "mythic", "crate": "digital",
+        "desc": "Dijital Yumurta'nın mythic kabusu DDOS. Tıklama başına +9800 altın!",
+    }),
 ])
 
 RARITY_ORDER = ["common", "rare", "legendary", "mythic"]
@@ -271,6 +290,13 @@ CRATES = OrderedDict([
         "weights": (55, 30, 15),
         "desc": "Ayaz Pengueni, Buzul Foku, Kutup Kralı",
         "accent": (110, 190, 255),
+    }),
+    ("digital", {
+        "id": "digital", "name": "Dijital Yumurta", "cost": DIGITAL_EGG_COST,
+        "pet_ids": ("python_pet", "discord_pet", "ddos_pet"),
+        "weights": (62, 30, 8),
+        "desc": "Python, Discord, DDOS",
+        "accent": (90, 200, 255),
     }),
 ])
 
@@ -360,6 +386,9 @@ def pet_visual(pet) -> tuple[str, str, dict]:
             "snowowl": model_defs.SNOWOWL_PALETTES,
             "polarbear": model_defs.POLARBEAR_PALETTES,
             "frostwyrm": model_defs.FROSTWYRM_PALETTES,
+            "python": model_defs.PYTHON_PALETTES,
+            "discord": model_defs.DISCORD_PALETTES,
+            "ddos": model_defs.DDOS_PALETTES,
         }
     pid = str(pet.get("pet_id", "")) if isinstance(pet, dict) else str(pet)
     info = pet_def(pid)
