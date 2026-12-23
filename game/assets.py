@@ -10,9 +10,12 @@ from game.render_base import TriMesh
 PSM_FILES = (
     "explorer.psm", "cat.psm", "rabbit.psm", "fox.psm", "monkey.psm", "tiger.psm", "lion.psm",
     "dino.psm", "roach.psm", "centipede.psm", "scorpion.psm", "sandworm.psm",
-    "parrot.psm", "gecko.psm", "anaconda.psm", "dragon.psm", "gold_chest.psm", "gold_barrel.psm",
+    "parrot.psm", "gecko.psm", "anaconda.psm", "dragon.psm", "penguin.psm", "seal.psm",
+    "walrus.psm", "snowowl.psm", "polarbear.psm", "frostwyrm.psm", "gold_chest.psm", "gold_barrel.psm",
     "egg_stand.psm", "egg_stand_royal.psm", "egg_stand_forest.psm", "egg_stand_desert.psm",
-    "egg_stand_rainforest.psm", "gate_arch.psm", "lobby_platform.psm", "mine_gate.psm",
+    "egg_stand_rainforest.psm", "egg_stand_ice.psm", "egg_stand_snow.psm", "egg_stand_frost.psm",
+    "merchant_slot.psm", "merchant_skate.psm", "skateboard.psm",
+    "gate_arch.psm", "lobby_platform.psm", "mine_gate.psm",
 )
 
 PET_FILES = {
@@ -20,6 +23,8 @@ PET_FILES = {
     "tiger": "tiger.psm", "lion": "lion.psm", "dino": "dino.psm", "roach": "roach.psm",
     "centipede": "centipede.psm", "scorpion": "scorpion.psm", "sandworm": "sandworm.psm",
     "parrot": "parrot.psm", "gecko": "gecko.psm", "anaconda": "anaconda.psm", "dragon": "dragon.psm",
+    "penguin": "penguin.psm", "seal": "seal.psm", "walrus": "walrus.psm",
+    "snowowl": "snowowl.psm", "polarbear": "polarbear.psm", "frostwyrm": "frostwyrm.psm",
 }
 PET_PALETTES = {
     "cat": model_defs.CAT_PALETTES,
@@ -37,6 +42,12 @@ PET_PALETTES = {
     "gecko": model_defs.GECKO_PALETTES,
     "anaconda": model_defs.ANACONDA_PALETTES,
     "dragon": model_defs.DRAGON_PALETTES,
+    "penguin": model_defs.PENGUIN_PALETTES,
+    "seal": model_defs.SEAL_PALETTES,
+    "walrus": model_defs.WALRUS_PALETTES,
+    "snowowl": model_defs.SNOWOWL_PALETTES,
+    "polarbear": model_defs.POLARBEAR_PALETTES,
+    "frostwyrm": model_defs.FROSTWYRM_PALETTES,
 }
 
 
@@ -86,11 +97,18 @@ class GameAssets:
         self.egg_stand_forest = self._prop(compiled["egg_stand_forest.psm"])
         self.egg_stand_desert = self._prop(compiled["egg_stand_desert.psm"])
         self.egg_stand_rainforest = self._prop(compiled["egg_stand_rainforest.psm"])
+        self.egg_stand_ice = self._prop(compiled["egg_stand_ice.psm"])
+        self.egg_stand_snow = self._prop(compiled["egg_stand_snow.psm"])
+        self.egg_stand_frost = self._prop(compiled["egg_stand_frost.psm"])
+        self.merchant_slot = self._prop(compiled["merchant_slot.psm"])
+        self.merchant_skate = self._prop(compiled["merchant_skate.psm"])
+        self.skateboard = self._prop(compiled["skateboard.psm"])
         self.gate_arch = self._prop(compiled["gate_arch.psm"])
         self.egg_crates = {
             "standart": self.egg_stand, "kraliyet": self.egg_stand_royal,
             "forest": self.egg_stand_forest, "desert": self.egg_stand_desert,
             "rainforest": self.egg_stand_rainforest,
+            "ice": self.egg_stand_ice, "snow": self.egg_stand_snow, "frost": self.egg_stand_frost,
         }
         self.lobby_platform = self._prop(compiled["lobby_platform.psm"])
         self.mine_gate = self._prop(compiled["mine_gate.psm"])
@@ -100,7 +118,7 @@ class GameAssets:
 
     def pet_parts(self, species: str, rarity: str) -> dict:
         variants = self.pets.get(species) or self.pets["cat"]
-        return variants.get(rarity) or variants["common"]
+        return variants.get(rarity) or variants.get("common") or next(iter(variants.values()))
 
     def _own(self, model):
         if model is not None:
