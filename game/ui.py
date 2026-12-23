@@ -654,6 +654,55 @@ def pet_icon(cx, cy, r, palette, species="cat", alpha=255):
             ellipse(sgn * 0.38, -0.06, 0.06, 0.15, nose)
             circle(sgn * 0.33, -0.14, 0.045, glint)
         tri(-0.10, 0.74, 0.10, 0.74, 0.0, 1.02, frost)
+    elif sp == "python":
+        spot = col("spot", (24, 60, 44))
+        mouth = col("mouth", (214, 60, 80))
+        circle(-0.68, -0.58, 0.26, fur_light)
+        circle(0.68, -0.58, 0.26, fur_light)
+        ellipse(0, 0.06, 1.14, 0.86, fur)
+        for dx in (-0.55, 0.0, 0.55):
+            ellipse(dx, -0.48, 0.16, 0.13, spot)
+        for sgn in (-1, 1):
+            ellipse(sgn * 0.42, -0.08, 0.24, 0.20, eye)
+            ellipse(sgn * 0.42, -0.08, 0.055, 0.15, spot)
+            circle(sgn * 0.37, -0.16, 0.04, glint)
+            circle(sgn * 0.18, 0.22, 0.035, nose)
+        line(-0.42, 0.38, 0.42, 0.38, 0.045, mouth)
+        line(0, 0.40, 0, 0.66, 0.07, mouth)
+        line(0, 0.64, -0.15, 0.84, 0.06, mouth)
+        line(0, 0.64, 0.15, 0.84, 0.06, mouth)
+    elif sp == "discord":
+        horn = col("horn", (245, 248, 255))
+        for sgn in (-1, 1):
+            tri(sgn * 0.45, -0.75, sgn * 0.85, -1.25, sgn * 0.70, -0.55, horn)
+            ellipse(sgn * 0.92, 0.05, 0.20, 0.30, fur_dark)
+            ellipse(sgn * 0.36, -0.12, 0.26, 0.30, white)
+            circle(sgn * 0.36, -0.12, 0.12, eye)
+            circle(sgn * 0.32, -0.18, 0.04, glint)
+        circle(0, 0.04, 1.0, fur)
+        ellipse(0, 0.38, 0.62, 0.40, belly)
+        for sgn in (-1, 1):
+            circle(sgn * 0.16, 0.24, 0.045, nose)
+        line(-0.30, 0.52, 0.30, 0.52, 0.05, col("nose", (40, 42, 80)))
+    elif sp == "ddos":
+        glow = col("fur_light", (96, 210, 255))
+        spike = col("spike", (255, 64, 92))
+        # anten
+        line(0, -1.05, 0, -1.45, 0.05, glow)
+        circle(0, -1.52, 0.13, spike)
+        rl.draw_rectangle_rounded(rl.Rectangle(X(cx - 0.85 * r), Y(cy - 0.95 * r), 1.7 * r * UI.s, 1.75 * r * UI.s),
+                                  0.18, 4, fur)
+        rl.draw_rectangle_rounded(rl.Rectangle(X(cx - 0.62 * r), Y(cy - 0.72 * r), 1.24 * r * UI.s, 1.3 * r * UI.s),
+                                  0.14, 4, col("belly", (14, 22, 40)))
+        for sgn in (-1, 1):
+            ellipse(sgn * 0.30, -0.22, 0.17, 0.22, eye)
+            circle(sgn * 0.26, -0.29, 0.045, white)
+            tri(sgn * 0.10, 0.38, sgn * 0.30, 0.38, sgn * 0.20, 0.62, white)
+        line(-0.30, 0.38, 0.30, 0.38, 0.06, spike)
+        line(-0.45, -0.05, 0.45, -0.05, 0.045, glow)
+        for sgn in (-1, 1):
+            line(sgn * 0.85, -0.10, sgn * 0.85, 0.35, 0.09, fur_dark)
+            tri(sgn * 0.78, 0.35, sgn * 0.92, 0.35, sgn * 0.85, 0.58, spike)
     else:
         # Kedi: üçgen kulaklar, burun ve bıyıklar
         for sgn in (-1, 1):
