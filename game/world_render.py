@@ -8,7 +8,7 @@ import random
 import pyray as rl
 
 from game import layout
-from game.mesh_prims import add_coin, add_cylinder, add_disc, add_ico_blob
+from game.mesh_prims import add_box, add_coin, add_cylinder, add_disc, add_ico_blob
 from game.render_base import (
     DEFAULT_LIGHT,
     TriMesh,
@@ -41,6 +41,9 @@ PET_RIG = {
     "snowowl": {"hy": 0.84, "hz": 0.30, "ty": 0.14, "tz": -0.32},
     "polarbear": {"hy": 0.78, "hz": 0.52, "ty": 0.52, "tz": -0.52},
     "frostwyrm": {"hy": 0.70, "hz": 0.28, "ty": 0.24, "tz": -0.36},
+    "python": {"hy": 0.66, "hz": 0.24, "ty": 0.12, "tz": -0.36},
+    "discord": {"hy": 0.62, "hz": 0.34, "ty": 0.40, "tz": -0.34},
+    "ddos": {"hy": 0.72, "hz": 0.30, "ty": 0.18, "tz": -0.30},
 }
 
 # --------------------------------------------------------------------------- gürültü
@@ -205,6 +208,7 @@ class WorldRenderer:
         self._build_pebbles(mesh)
         self._build_forest(mesh)
         self._build_ice(mesh)
+        self._build_digital(mesh)
         return mesh.to_model(shader)
 
     def _ground_height(self, x, z):
@@ -303,7 +307,8 @@ class WorldRenderer:
 
     def _ice_ground(self, px, pz):
         h = 0.035
-        if layout.inside_ice(px, pz, margin=-1.0) or layout.in_ice_corridor(px, pz, margin=-0.4):
+        if (layout.inside_ice(px, pz, margin=-1.0) or layout.in_ice_corridor(px, pz, margin=-0.4)
+                or layout.in_digital_corridor(px, pz, margin=-0.4)):
             return h
 
         def _rect_dist(x0, x1, z0, z1):
@@ -322,7 +327,7 @@ class WorldRenderer:
 
     def _build_ice(self, mesh: TriMesh):
         """Ormanın kuzeyindeki buz dünyası: kar zemini, buz patikası, kar çamları ve buz sivriléri."""
-        x0, x1, z0, z1 = 55.0, 108.0, -68.0, -14.0
+        x0, x1, z0, z1 = 55.0, 108.0, -56.2, -14.0
         step = 4.0
         nx = int((x1 - x0) / step)
         nz = int((z1 - z0) / step)
@@ -359,6 +364,8 @@ class WorldRenderer:
             tz = rng.uniform(-66.0, -16.0)
             if layout.inside_ice(tx, tz, margin=-1.2) or layout.in_ice_corridor(tx, tz, margin=2.6):
                 continue
+            if layout.inside_digital(tx, tz, margin=-1.2) or layout.in_digital_corridor(tx, tz, margin=2.6):
+                continue
             if layout.inside_forest(tx, tz, margin=-1.2):
                 continue
             if any(math.hypot(tx - ox, tz - oz) < 4.4 for ox, oz in placed):
@@ -380,6 +387,97 @@ class WorldRenderer:
                     add_cylinder(mesh, (tx, gy + yy, tz), rad, 0.9, shade(col, 1.0 - lvl * 0.06),
                                  sides=8, top_radius=rad * 0.32)
                 add_cylinder(mesh, (tx, gy + th + 2.25, tz), 0.28, 0.5, (240, 248, 255), sides=8, top_radius=0.03)
+
+    def _digital_ground(self, px, pz):
+        if layout.inside_digital(px, pz, margin=-1.0):
+            return 0.045
+        if layout.in_digital_corridor(px, pz, margin=-0.4):
+            return 0.055
+
+        def _rect_dist(x0, x1, z0, z1):
+            dx = max(x0 - px, 0.0, px - x1)
+            dz = max(z0 - pz, 0.0, pz - z1)
+            return math.hypot(dx, dz)
+
+        edge = min(
+            _rect_dist(layout.DIGI_MIN_X, layout.DIGI_MAX_X, layout.DIGI_MIN_Z, layout.DIGI_MAX_Z),
+            _rect_dist(layout.DIGI_GATE_X - layout.DIGI_GATE_CORRIDOR_HALF,
+                       layout.DIGI_GATE_X + layout.DIGI_GATE_CORRIDOR_HALF,
+                       layout.DIGI_MAX_Z, layout.ICE_MIN_Z),
+        )
+        k = smoothstep(0.0, 13.0, edge)
+        return 0.04 + k * (1.6 + 4.6 * fbm(px * 0.06 + 4.7, pz * 0.06 + 9.3, 113))
+
+    _DIGIT_PATTERNS = {
+        "1": ("010", "110", "010", "010", "111"),
+        "0": ("111", "101", "101", "101", "111"),
+    }
+
+    def _build_digital(self, mesh: TriMesh):
+        """Buzun kuzeyindeki dijital dünya: mavi-siyah zemin, 1/0 desenleri, veri kuleleri."""
+        x0, x1, z0, z1 = 55.0, 108.0, -108.0, -54.0
+        step = 4.0
+        nx = int((x1 - x0) / step)
+        nz = int((z1 - z0) / step)
+        for iz in range(nz):
+            za, zb = z0 + iz * step, z0 + (iz + 1) * step
+            for ix in range(nx):
+                xa, xb = x0 + ix * step, x0 + (ix + 1) * step
+                ha = self._digital_ground(xa, za)
+                hb = self._digital_ground(xb, za)
+                hc = self._digital_ground(xb, zb)
+                hd = self._digital_ground(xa, zb)
+                p00, p10, p11, p01 = (xa, ha, za), (xb, hb, za), (xb, hc, zb), (xa, hd, zb)
+                cx, cz = (xa + xb) * 0.5, (za + zb) * 0.5
+                n = fbm(cx * 0.05 + 3.0, cz * 0.05 + 8.0, 67, 3)
+                n2 = value_noise(cx * 0.16, cz * 0.16, 41)
+                base = mix((16, 22, 46), (36, 54, 100), max(0.0, min(1.0, n * 1.3 - 0.08)))
+                base = mix(base, (52, 150, 220), max(0.0, n2 - 0.72) * 1.2)
+                if layout.in_digital_corridor(cx, cz, margin=0.8) or (
+                        abs(cx - layout.DIGI_GATE_X) < 3.4 and cz > layout.DIGI_MAX_Z - 6.0):
+                    base = mix(base, (34, 92, 150), 0.85)  # veri patikası
+                elif math.hypot(cx - layout.DIGI_CENTER_X, cz - layout.DIGI_CENTER_Z) < 7.0:
+                    base = mix(base, (30, 48, 92), 0.6)
+                rng = random.Random((ix * 73856093) ^ (iz * 19349663) ^ 0xD1617)
+                _add_tri_up(mesh, p00, p10, p11, shade(base, rng.uniform(0.94, 1.06)))
+                _add_tri_up(mesh, p00, p11, p01, shade(base, rng.uniform(0.93, 1.05)))
+        # Zemin üzerinde 1/0 desenleri (ince parlak kutucuklar)
+        for (dx0, dz0, digit) in ((66.0, -70.0, "1"), (90.2, -70.0, "0"), (66.0, -84.0, "0"),
+                                  (90.2, -84.0, "1"), (78.1, -88.0, "0"), (78.1, -63.0, "1")):
+            pat = self._DIGIT_PATTERNS[digit]
+            cell = 0.85
+            for r_i, row in enumerate(pat):
+                for c_i, ch in enumerate(row):
+                    if ch != "1":
+                        continue
+                    col = (70, 205, 255) if (r_i + c_i) % 3 else (44, 150, 230)
+                    cx = dx0 + (c_i - 1) * cell
+                    cz = dz0 + (r_i - 2) * cell
+                    add_box(mesh, (cx, 0.075, cz), (0.62, 0.05, 0.62), col)
+        # Bölge dışı veri kuleleri ve sivriléri
+        rng = random.Random(808)
+        placed: list[tuple[float, float]] = []
+        attempts = 0
+        while len(placed) < 26 and attempts < 900:
+            attempts += 1
+            tx = rng.uniform(57.0, 106.0)
+            tz = rng.uniform(-106.0, -57.0)
+            if layout.inside_digital(tx, tz, margin=-1.2) or layout.in_digital_corridor(tx, tz, margin=2.6):
+                continue
+            if layout.inside_ice(tx, tz, margin=-1.2):
+                continue
+            if any(math.hypot(tx - ox, tz - oz) < 4.4 for ox, oz in placed):
+                continue
+            placed.append((tx, tz))
+            gy = self._digital_ground(tx, tz)
+            if rng.random() < 0.5:
+                bh = rng.uniform(2.4, 5.2)
+                add_box(mesh, (tx, gy + bh / 2.0 - 0.05, tz), (1.05, bh, 1.05), (24, 38, 76))
+                add_box(mesh, (tx, gy + bh + 0.10, tz), (0.85, 0.22, 0.85), (64, 195, 255))
+            else:
+                add_cylinder(mesh, (tx, gy - 0.1, tz), rng.uniform(0.5, 0.95), rng.uniform(2.0, 4.4),
+                             rng.choice([(36, 64, 120), (48, 90, 160), (62, 170, 240)]),
+                             sides=6, top_radius=0.04)
 
     def _build_ground(self, mesh: TriMesh):
         step = 3.0
@@ -646,6 +744,12 @@ class WorldRenderer:
         draw_model_ex(self.assets.gate_arch, (layout.GATE_ARCH_X, 0.0, layout.GATE_Z), AX_Y, 0.0, 1.0)
         # Orman kuzeyindeki buz geçidi kemeri (kuzey geçişine uygun döndürülmüş)
         draw_model_ex(self.assets.gate_arch, (layout.ICE_GATE_X, 0.02, layout.ICE_GATE_Z), AX_Y, 90.0, 1.0)
+        # Dijital dünyadaki kasa ve buz kuzeyindeki dijital geçit kemeri
+        digi_bob = math.sin(time * 1.4 + 13.0) * 0.03
+        draw_model_ex(self.assets.shadow, (layout.DIGI_CRATE_X, 0.08, layout.DIGI_CRATE_Z), AX_Y, 0.0, (1.02, 1.0, 1.02))
+        draw_model_ex(self.assets.egg_stand_digital, (layout.DIGI_CRATE_X, 0.075 + digi_bob, layout.DIGI_CRATE_Z),
+                      AX_Y, 180.0, 0.96)
+        draw_model_ex(self.assets.gate_arch, (layout.DIGI_GATE_X, 0.04, layout.DIGI_GATE_Z), AX_Y, 90.0, 1.0)
         # Maden girişi (kuzey duvarına gömülü)
         gate_pos = (0.0, 0.0, -54.6)
         draw_model_ex(self.assets.shadow, (gate_pos[0], 0.025, gate_pos[2] + 1.2), AX_Y, 0.0, (3.2, 1.0, 2.0))
