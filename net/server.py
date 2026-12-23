@@ -101,6 +101,7 @@ class GameServer:
             self._nodes[node["id"]] = node
         self.gate_unlocked = bool(world.get("gate_unlocked", False))
         self.ice_gate_unlocked = bool(world.get("ice_gate_unlocked", False))
+        self.digital_gate_unlocked = bool(world.get("digital_gate_unlocked", False))
 
     # ------------------------------------------------------------- başlat / durdur
     def start(self, preferred_port: int = HNET_TCP_PORT, tries: int = HNET_TCP_PORT_TRIES) -> int:
@@ -345,6 +346,8 @@ class GameServer:
             self._on_unlock_gate(player, now)
         elif kind == "unlock_ice_gate":
             self._on_unlock_ice_gate(player, now)
+        elif kind == "unlock_digital_gate":
+            self._on_unlock_digital_gate(player, now)
         elif kind == "buy_slot":
             self._on_buy_slot(player, now)
         elif kind == "skateboard":
@@ -381,7 +384,8 @@ class GameServer:
             offset_r = 0.0 if slot == 0 else 1.3 + 0.3 * (slot % 3)
             x = layout.SPAWN_X + math.cos(angle) * offset_r
             z = layout.SPAWN_Z + math.sin(angle) * 0.8
-            x, z = layout.resolve_player_position(x, z, bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
+            x, z = layout.resolve_player_position(x, z, bool(self.gate_unlocked), bool(self.ice_gate_unlocked),
+                                                  bool(self.digital_gate_unlocked))
             player = {
                 "id": pid, "conn_id": conn.id, "ip": conn.ip,
                 "name": ident["name"], "returning": ident["returning"],
@@ -416,6 +420,7 @@ class GameServer:
                 "pet_attack_interval": PET_ATTACK_INTERVAL,
                 "gate_cost": layout.GATE_COST,
                 "ice_gate_cost": layout.ICE_GATE_COST,
+                "digital_gate_cost": layout.DIGI_GATE_COST,
                 "pet_slot_base_cost": 50_000,
                 "pet_slot_cost_step": 25_000,
                 "skateboard_cost": SKATEBOARD_COST,
@@ -444,7 +449,8 @@ class GameServer:
             return
         if not (math.isfinite(nx) and math.isfinite(nz) and math.isfinite(yaw)):
             return
-        nx, nz = layout.resolve_player_position(nx, nz, bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
+        nx, nz = layout.resolve_player_position(nx, nz, bool(self.gate_unlocked), bool(self.ice_gate_unlocked),
+                                                bool(self.digital_gate_unlocked))
         dt = max(0.02, min(0.5, now - player.get("last_move", now)))
         # Kaykayla hızlı kayılır ama uçulmaz; hız sınırı kaykaylıyken daha yüksektir
         base_speed = SKATEBOARD_BOOST_SPEED if player.get("skate_equipped") else 10.5
@@ -455,7 +461,8 @@ class GameServer:
             # Hız sınırı: hedefe doğru yalnızca izin verilen kadar ilerle
             nx, nz = layout.resolve_player_position(player["x"] + dx / dist * allowed,
                                                      player["z"] + dz / dist * allowed,
-                                                     bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
+                                                     bool(self.gate_unlocked), bool(self.ice_gate_unlocked),
+                                                     bool(self.digital_gate_unlocked))
             moved = allowed
         else:
             moved = dist
@@ -705,6 +712,36 @@ class GameServer:
                          "text": f"{name} buz geçidini açtı! Buz dünyasına yol açıldı."})
         log("INFO", f"Buz geçidi açıldı: '{name}' {layout.ICE_GATE_COST} altın ödedi; buz bölgesi erişilebilir.")
 
+    def _on_unlock_digital_gate(self, player: dict, now: float) -> None:
+        with self.lock:
+            if self.digital_gate_unlocked:
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_digital_gate", "code": "open",
+                                              "text": "Dijital geçit zaten açık."})
+                return
+            if not self.ice_gate_unlocked:
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_digital_gate", "code": "locked",
+                                              "text": "Önce buz geçidini aç."})
+                return
+            if not layout.near_digital_gate(player["x"], player["z"]):
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_digital_gate", "code": "far",
+                                              "text": "Dijital geçide biraz daha yaklaş."})
+                return
+            if int(player["gold"]) < layout.DIGI_GATE_COST:
+                need = f"{layout.DIGI_GATE_COST // 1_000_000}M"
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_digital_gate", "code": "poor",
+                                              "text": f"Yetersiz altın. Dijital geçit için {need} altın gerekli."})
+                return
+            player["gold"] = int(player["gold"]) - layout.DIGI_GATE_COST
+            self.digital_gate_unlocked = True
+            self._dirty = True
+            result = {"t": "digital_gate_unlocked", "ok": True, "gold": int(player["gold"]),
+                      "cost": layout.DIGI_GATE_COST}
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        self._broadcast({"t": "toast", "kind": "ok",
+                         "text": f"{name} dijital geçidi açtı! Dijital Dünya'ya yol açıldı."})
+        log("INFO", f"Dijital geçit açıldı: '{name}' {layout.DIGI_GATE_COST} altın ödedi; dijital bölge erişilebilir.")
+
     def _on_buy_slot(self, player: dict, now: float) -> None:
         with self.lock:
             if not layout.near_slot_merchant(player["x"], player["z"]):
@@ -768,8 +805,7 @@ class GameServer:
         log("INFO", f"Kaykay güncellendi: '{name}' alındı={bought} takılı={player.get('skate_equipped')}.")
 
     # ------------------------------------------------------------- takas
-    TRADE_REACH = 12.0
-    TRADE_REQUEST_SECONDS = 30.0
+    TRADE_REQUEST_SECONDS = 60.0
     TRADE_CHOOSE_SECONDS = 120.0
 
     def _trade_of(self, pid: str) -> dict | None:
@@ -839,10 +875,7 @@ class GameServer:
             if self._trade_of(str(player.get("id"))) is not None or self._trade_of(target_id) is not None:
                 self._trade_error(player, "Zaten devam eden bir takas görüşmesi var.")
                 return
-            dist = math.hypot(float(player["x"]) - float(target["x"]), float(player["z"]) - float(target["z"]))
-            if dist > self.TRADE_REACH:
-                self._trade_error(player, f"{target.get('name', 'Oyuncu')} ile takas için biraz daha yaklaş.")
-                return
+            # Takas aynı dünya oturumundaki herkesle yapılabilir (mesafe şartı yok)
             sid = f"t{self._next_trade_id}"
             self._next_trade_id += 1
             a, b = str(player["id"]), target_id
@@ -1134,7 +1167,9 @@ class GameServer:
                           "max_players": MAX_PLAYERS, "gate_unlocked": bool(self.gate_unlocked),
                           "gate_cost": layout.GATE_COST,
                           "ice_gate_unlocked": bool(self.ice_gate_unlocked),
-                          "ice_gate_cost": layout.ICE_GATE_COST},
+                          "ice_gate_cost": layout.ICE_GATE_COST,
+                          "digital_gate_unlocked": bool(self.digital_gate_unlocked),
+                          "digital_gate_cost": layout.DIGI_GATE_COST},
                 "players": players, "gold": gold,
                 "respawn_count": len(pending_times),
                 "next_respawn_in": round(min(pending_times), 1) if pending_times else None,
@@ -1160,6 +1195,7 @@ class GameServer:
             ok = self.store.save_runtime(self.world_id, runtime, gold, extra={
                 "gate_unlocked": bool(self.gate_unlocked),
                 "ice_gate_unlocked": bool(self.ice_gate_unlocked),
+                "digital_gate_unlocked": bool(self.digital_gate_unlocked),
             })
         except Exception as exc:
             # Kayıt hatası oyun döngüsünü/durdurmayı kesmesin; dirty kalır, yeniden denenir
@@ -1171,7 +1207,8 @@ class GameServer:
             if force:
                 total = sum(int(p.get("gold", 0) or 0) for p in runtime)
                 log("INFO", f"Dünya kaydedildi: '{self.world_name}' | oyuncu={len(runtime)} | "
-                            f"toplam altın={total} | geçitler orman={self.gate_unlocked} buz={self.ice_gate_unlocked}.")
+                            f"toplam altın={total} | geçitler orman={self.gate_unlocked} buz={self.ice_gate_unlocked} "
+                            f"dijital={self.digital_gate_unlocked}.")
 
     def _on_disconnect(self, conn: ClientConn, reason: str) -> None:
         conn.alive = False
