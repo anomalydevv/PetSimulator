@@ -12,6 +12,7 @@ from config import (
     EGG_COST,
     MAX_EQUIPPED,
     MAX_PLAYERS,
+    MINE_COOLDOWN,
     MINE_REACH,
     PET_ATTACK_INTERVAL,
     RESPAWN_SECONDS,
@@ -66,6 +67,7 @@ PET_ATTACK_STYLE = {
     "parrot": "flyby", "gecko": "zap", "anaconda": "coil", "dragon": "fire",
     "penguin": "dash", "seal": "spin", "walrus": "stomp",
     "snowowl": "flyby", "polarbear": "roar", "frostwyrm": "fire",
+    "python": "coil", "discord": "zap", "ddos": "spin",
 }
 PET_ATTACK_FX = {
     "rabbit": (
@@ -154,6 +156,19 @@ PET_ATTACK_FX = {
         {"kind": "frost", "color": (150, 225, 255), "radius": 2.6, "ttl": 0.60, "lines": 0},
         {"kind": "burst", "color": (190, 240, 255), "radius": 1.7, "ttl": 0.48, "lines": 8},
     ),
+    "python": (
+        {"kind": "ring", "color": (120, 230, 160), "radius": 1.75, "ttl": 0.50},
+        {"kind": "slash", "color": (90, 210, 140), "radius": 1.55, "ttl": 0.40, "lines": 3},
+    ),
+    "discord": (
+        {"kind": "burst", "color": (150, 165, 255), "radius": 1.5, "ttl": 0.46, "lines": 8},
+        {"kind": "ring", "color": (120, 135, 255), "radius": 1.35, "ttl": 0.44},
+    ),
+    "ddos": (
+        {"kind": "burst", "color": (255, 90, 120), "radius": 1.9, "ttl": 0.52, "lines": 9},
+        {"kind": "ring", "color": (110, 220, 255), "radius": 1.7, "ttl": 0.48},
+        {"kind": "slash", "color": (255, 150, 170), "radius": 1.6, "ttl": 0.38, "lines": 4},
+    ),
 }
 
 
@@ -220,6 +235,7 @@ class PlaySession:
         self.pet_interval = float(PET_ATTACK_INTERVAL)
         self.pet_lunge = 0.0
         self._skate_trail = 0.0
+        self._mine_click_at = 0.0
         self._pet_tracks: dict[tuple, list[float]] = {}
         self.inv_search = ""
         self.inv_filter = "all"
@@ -270,6 +286,8 @@ class PlaySession:
                 self._toast(f"Geçit açıldı! Orman bölgesine yürüyerek geçebilirsin.", "ok", 5.0)
             elif kind == "ice_gate_unlocked":
                 self._toast(f"Buz geçidi açıldı! Buz dünyasına yürüyerek geçebilirsin.", "ok", 5.0)
+            elif kind == "digital_gate_unlocked":
+                self._toast(f"Dijital geçit açıldı! Dijital Dünya'ya yürüyerek geçebilirsin.", "ok", 5.0)
             elif kind == "slot_bought":
                 self._toast(ev.get("text", "Pet yuvası alındı!"), "ok", 4.2)
             elif kind == "skateboard_updated":
@@ -389,6 +407,10 @@ class PlaySession:
     def _ice_gate_unlocked(self) -> bool:
         world = (self.snapshot or {}).get("world") or {}
         return bool(world.get("ice_gate_unlocked", False))
+
+    def _digital_gate_unlocked(self) -> bool:
+        world = (self.snapshot or {}).get("world") or {}
+        return bool(world.get("digital_gate_unlocked", False))
 
     def _slot_limit(self, player=None) -> int:
         p = player if player is not None else self._me()
@@ -550,7 +572,7 @@ class PlaySession:
         cz = tz + math.cos(self.cam_yaw) * cp * self.cam_dist
         cy = ty + math.sin(self.cam_pitch) * self.cam_dist + 0.35
         cx = max(-55.2, min(104.0, cx))
-        cz = max(-54.6, min(55.6, cz))
+        cz = max(-96.6, min(55.6, cz))
         cy = max(1.1, cy)
         return rl.Camera3D(rl.Vector3(cx, cy, cz), rl.Vector3(tx, ty, tz), rl.Vector3(0, 1, 0), 58.0,
                            rl.CAMERA_PERSPECTIVE)
@@ -638,21 +660,23 @@ class PlaySession:
             if esc:
                 self.pause_open = True
             elif t_key:
-                best_id, best_d = None, 12.0
+                best_id, best_d = None, None
                 for p in (self.snapshot or {}).get("players", []):
                     if str(p.get("id")) == str(self.player_id):
                         continue
                     d = math.hypot(self.pos[0] - float(p.get("x", 0.0)), self.pos[2] - float(p.get("z", 0.0)))
-                    if d <= best_d:
+                    if best_d is None or d < best_d:
                         best_id, best_d = str(p.get("id")), d
                 if best_id:
                     self.client.send_intent({"t": "trade_request", "target": best_id})
                 else:
-                    self._toast("Takas için 12m içinde oyuncu yok.", "info", 2.6)
+                    self._toast("Takas yapılacak çevrimiçi oyuncu yok.", "info", 2.6)
             elif e_key:
                 near_crate = layout.nearest_egg_crate(self.pos[0], self.pos[2])
                 if near_crate is not None:
                     self._open_crate_panel(near_crate)
+                elif layout.near_digital_gate(self.pos[0], self.pos[2]) and not self._digital_gate_unlocked():
+                    self.client.send_intent({"t": "unlock_digital_gate"})
                 elif layout.near_ice_gate(self.pos[0], self.pos[2]) and not self._ice_gate_unlocked():
                     self.client.send_intent({"t": "unlock_ice_gate"})
                 elif layout.near_gate(self.pos[0], self.pos[2]) and not self._gate_unlocked():
@@ -702,7 +726,8 @@ class PlaySession:
                     speed = 9.6 if rl.is_key_down(rl.KEY_LEFT_SHIFT) else 6.9
                 nx = self.pos[0] + dx * speed * dt
                 nz = self.pos[2] + dz * speed * dt
-                nx, nz = layout.resolve_player_position(nx, nz, self._gate_unlocked(), self._ice_gate_unlocked())
+                nx, nz = layout.resolve_player_position(nx, nz, self._gate_unlocked(), self._ice_gate_unlocked(),
+                                                        self._digital_gate_unlocked())
                 moved = math.hypot(nx - self.pos[0], nz - self.pos[2])
                 self.pos[0], self.pos[2] = nx, nz
                 target_yaw = math.degrees(math.atan2(dx, dz))
@@ -785,8 +810,12 @@ class PlaySession:
         if best is not None:
             self.hovered_id = best[0].get("id")
             self.hovered_point = best[1]
-            if rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
-                self.client.send_intent({"t": "mine", "node": self.hovered_id})
+            # Basili tutarak kazma: MINE_COOLDOWN (0.05 sn) dolmadan yeni tik gonderilmez
+            if rl.is_mouse_button_down(rl.MOUSE_BUTTON_LEFT):
+                now_t = time.time()
+                if now_t - self._mine_click_at >= MINE_COOLDOWN:
+                    self._mine_click_at = now_t
+                    self.client.send_intent({"t": "mine", "node": self.hovered_id})
 
     # ------------------------------------------------------------- çizim
     def _draw_player_pets(self, p, px, py, pz, pyaw, t):
@@ -1066,6 +1095,11 @@ class PlaySession:
              "Geçit açık · yürüyerek geç" if self._ice_gate_unlocked()
              else f"{fmt_int(layout.ICE_GATE_COST)} altın ile açılır",
              self._ice_gate_unlocked(), ui.c((170, 225, 255))),
+            (layout.DIGI_GATE_X, 4.4, layout.DIGI_GATE_Z,
+             "DİJİTAL DÜNYA" if self._digital_gate_unlocked() else "KİLİTLİ DİJİTAL GEÇİT",
+             "Geçit açık · yürüyerek geç" if self._digital_gate_unlocked()
+             else f"{fmt_int(layout.DIGI_GATE_COST)} altın ile açılır",
+             self._digital_gate_unlocked(), ui.c((120, 215, 255))),
         ]
         if math.hypot(self.pos[0] - layout.SLOT_MERCHANT_X, self.pos[2] - layout.SLOT_MERCHANT_Z) <= 22.0:
             signs.append((layout.SLOT_MERCHANT_X, 3.1, layout.SLOT_MERCHANT_Z, "PET YUVASI TÜCCARI",
@@ -1402,6 +1436,15 @@ class PlaySession:
                 cname = str(cinfo.get("name", near_crate))
                 icon_pet = str(cinfo.get("icon_pet", "tavsan"))
                 prompt = (f"{cname}  ·  E ile aç", (30, 26, 18, 236), (255, 196, 64, 180), ui.GOLD_BRIGHT)
+            elif layout.near_digital_gate(self.pos[0], self.pos[2]) and not self._digital_gate_unlocked():
+                gold = int(me.get("gold", 0))
+                icon_pet = "ddos_pet"
+                if gold >= layout.DIGI_GATE_COST:
+                    prompt = (f"Dijital Geçidi Aç  ·  E  ({fmt_int(layout.DIGI_GATE_COST)} altın)",
+                              (18, 26, 48, 236), (90, 200, 255, 190), ui.c((170, 230, 255)))
+                else:
+                    prompt = (f"Dijital geçit kilitli  ·  {fmt_int(layout.DIGI_GATE_COST)} altın gerekli (elinde {fmt_int(gold)})",
+                              (32, 22, 22, 236), (228, 110, 80, 190), ui.c((255, 170, 144)))
             elif layout.near_ice_gate(self.pos[0], self.pos[2]) and not self._ice_gate_unlocked():
                 gold = int(me.get("gold", 0))
                 icon_pet = "ayaz_ejderi"
@@ -1553,7 +1596,8 @@ class PlaySession:
                                  ("anaconda", "Anakonda"), ("dragon", "Ejderha"),
                                  ("penguin", "Penguen"), ("seal", "Fok"), ("walrus", "Mors"),
                                  ("snowowl", "Kar Baykuşu"), ("polarbear", "Kutup Ayısı"),
-                                 ("frostwyrm", "Ayaz Ejderi")):
+                                 ("frostwyrm", "Ayaz Ejderi"), ("python", "Python"),
+                                 ("discord", "Discord"), ("ddos", "DDOS")):
             if counts.get(sp_key, 0) > 0 or self.inv_filter == sp_key:
                 categories.append((sp_key, sp_label))
         if self.inv_filter not in {key for key, _lbl in categories}:
@@ -1977,6 +2021,7 @@ class PlaySession:
             if ui.button("trade_accept_incoming", px + 36.0, py + ph - 68.0, 180.0, 46.0, "Kabul Et",
                          variant="primary", size=16.5):
                 self.client.send_intent({"t": "trade_accept", "session": ev.get("session")})
+                self.trade_incoming = None
                 return
             if ui.button("trade_decline_incoming", px + pw - 216.0, py + ph - 68.0, 180.0, 46.0, "Reddet",
                          variant="secondary", size=16.5):
