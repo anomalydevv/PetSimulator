@@ -102,7 +102,7 @@ class App:
         if self.toast is not None:
             age = self.toast["age"]
             y = 22.0 - (max(0.0, 1.0 - age / 0.18) * 10.0)
-            ui.toast_box(self.toast["text"], 640.0, y, kind=self.toast["kind"], max_width=640.0)
+            ui.toast_box(self.toast["text"], 0.0, y, kind=self.toast["kind"], max_width=640.0, left=24.0)
 
     # ------------------------------------------------------------- isim / ekran geçişleri
     def _commit_name(self):
@@ -249,12 +249,24 @@ class App:
         if self.help_open:
             if rl.is_key_pressed(rl.KEY_ESCAPE):
                 self.help_open = False
+            elif rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
+                mx, my = ui.UI.mx, ui.UI.my
+                if not (286.0 <= mx <= 286.0 + 708.0 and 36.0 <= my <= 36.0 + 648.0):
+                    self.help_open = False
             return
         if ui.is_typing() and rl.is_key_pressed(rl.KEY_ESCAPE):
             ui.clear_focus()
             return
 
     def _update_worlds(self, dt):
+        if self.help_open:
+            if rl.is_key_pressed(rl.KEY_ESCAPE):
+                self.help_open = False
+            elif rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
+                mx, my = ui.UI.mx, ui.UI.my
+                if not (286.0 <= mx <= 286.0 + 708.0 and 36.0 <= my <= 36.0 + 648.0):
+                    self.help_open = False
+            return
         if rl.is_key_pressed(rl.KEY_F1):
             self.logs_open = not self.logs_open
             if self.logs_open:
@@ -669,22 +681,32 @@ class App:
     # ------------------------------------------------------------- yardım paneli
     def _draw_help(self):
         ui.scrim(150)
-        px, py, pw, ph = 286.0, 64.0, 708.0, 596.0
+        px, py, pw, ph = 286.0, 36.0, 708.0, 648.0
         ui.panel(px, py, pw, ph, fill=ui.c((22, 26, 33, 252)), border=ui.c((255, 255, 255, 46)), radius=22.0,
                  shadow=True, line=1.4)
         ui.text_center("Nasıl Oynanır?", 640.0, py + 22.0, 38.0, ui.CREAM, "title")
+        if ui.button("help_close_top", px + pw - 148.0, py + 18.0, 122.0, 38.0, "Kapat  [ESC]",
+                     variant="secondary", size=14.5):
+            self.help_open = False
+            ui.clear_focus()
+            return
         y = py + 82.0
         sections = [
             ("AMAÇ", "Platformdaki yumurta kasalarından pet aç, altın yığınlarına tıklayarak altın kazan. "
                      "Altın yığını bitince kaybolur ve 10 saniye sonra haritanın başka bir yerinde yeniden çıkar."),
             ("KONTROLLER", "WASD: hareket  ·  Shift: hızlı koş  ·  Sağ tık + sürükle: kamera  ·  Fare tekerleği: yakınlaş/uzaklaş\n"
-                           "Sol tık: altın yığınına vur  ·  E: envanter; kasa yanında kasa paneli; geçitte kapıyı açar  ·  ESC: duraklat"),
+                            "Sol tık: altın yığınına vur  ·  E: envanter; kasa yanında kasa paneli; geçitte kapıyı açar  ·  "
+                            "Tab: liderlik tablosu  ·  ESC: duraklat / paneli kapat"),
             ("ALTIN VE PETLER", "Petsiz her tıklama +1 altın. Kasalar: Standart 50, Kraliyet 200, Forest 400, Çöl 750, "
-                                "Yağmur Ormanı 1500 altın; kasa panellerinde her petin çıkma oranı yazar (1 veya 3 yumurta açılır). "
-                                "Petler gerçek değerinin 4'te birine satılır. Takılı petler tıkladığın altına 0,7 saniyede bir "
-                                "kendi saldırı tarzı ve efektiyle vurur; uzaklaşırsan seni takip eder. En fazla 3 pet takılır. "
-                                "Doğu duvarındaki kilitli geçit 150K altınla açılır; yürüyerek geçtiğin orman bölgesinde daha çok "
-                                "altın ve Yağmur Ormanı Kasası vardır."),
+                                 "Yağmur Ormanı 1500, Buz 4K, Kar 20K, Ayaz 120K altın; kasa panellerinde her petin çıkma oranı "
+                                 "yazar (1 veya 3 yumurta açılır). Petler gerçek değerinin 4'te birine satılır. Takılı petler "
+                                 "tıkladığın altına 0,7 saniyede bir kendi saldırı tarzı ve efektiyle vurur; uzaklaşırsan seni "
+                                 "takip eder. Başlangıçta en fazla 3 pet takılır; ormandaki tüccardan 50K karşılığı (+1 yuva, "
+                                 "her alışta 25K artar) yeni yuva satın alınabilir. Doğu duvarındaki kilitli geçit 150K altınla "
+                                 "açılır; ormanda daha çok altın, dev sandık ve Yağmur Ormanı Kasası vardır. Ormanın kuzeyindeki "
+                                 "buz geçidi 750K altınla açılır; boyları büyümeyen altınların değeri her dünyada artar. "
+                                 "Buz dünyasının tam ortasındaki dev yığını bitiren başarım kazanır; buzda kaykay tüccarından "
+                                 "250K'ya kaykay alıp takarak hızlıca kayabilirsin (uçuş yok)."),
             ("LAN'DA ÇOK OYUNCULU", "Bir oyuncu dünyayı 'Gir (Host)' ile açar. Diğerleri aynı ağdaysa 'LAN Dünyaları' listesinde "
                                     "görür; görünmezse host ekranındaki IP ve portu 'Doğrudan IP ile Katıl' alanına yazar. "
                                     "Aynı IP ile dönen oyuncuya dünyada kayıtlı ismi verilir; altınları ve petleri korunur."),
