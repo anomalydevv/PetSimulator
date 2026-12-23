@@ -2,9 +2,11 @@
 """Dünya kayıtları ve oyuncu profili.
 
 Her dünya `data/worlds/<id>.json` dosyasında saklanır. Dosyada harita
-tohumu, altın yığınlarının güncel durumu ve IP anahtarlı oyuncu kayıtları
-(isim, altın, petler, takılı petler, renk) bulunur. Aynı IP ile tekrar
-bağlanan oyuncuya burada kayıtlı isim verilir.
+tohumu, altın yığınlarının güncel durumu ve oyuncu kayıtları (isim, altın,
+petler, takılı petler, renk) bulunur. Oyuncu kimliği istemcinin sabit
+client_id'sine bağlıdır (IP değişse de kayıt korunur); client_id göndermeyen
+eski istemcilerde IP anahtarı yedek olarak kullanılır ve ilk bağlantıda
+kayıt client_id anahtarına taşınır.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import uuid
@@ -41,10 +44,39 @@ def sanitize_world_name(name: object, fallback: str = "Yeni Dünya") -> str:
     return s or fallback
 
 
+def _safe_int(value, fallback: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        try:
+            return int(fallback)
+        except (TypeError, ValueError):
+            return 0
+
+
+_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
 def _write_json_atomic(path: Path, data: dict) -> None:
+    """Atomik + dayanıklı yazma: fsync'li tmp, eski dosyanın .bak yedeği, os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + f".{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, indent=1))
+            fh.flush()
+            os.fsync(fh.fileno())
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    try:
+        if path.exists():
+            shutil.copy2(path, path.with_suffix(".bak"))
+    except OSError:
+        pass  # yedek alınamazsa yazmaya engel olma
     os.replace(tmp, path)
 
 
@@ -206,11 +238,18 @@ class WorldStore:
                 return None
             if not path.exists():
                 return None
+            world = None
             try:
                 world = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
-                log("ERROR", f"Dünya yüklenemedi ({world_id}): {exc}")
-                return None
+                # Ana dosya bozuksa son iyi yedekten (.bak) kurtarmayı dene
+                bak = path.with_suffix(".bak")
+                try:
+                    world = json.loads(bak.read_text(encoding="utf-8"))
+                    log("WARNING", f"Dünya dosyası okunamadı ({world_id}): {exc}; .bak yedeğinden yüklendi.")
+                except (OSError, ValueError):
+                    log("ERROR", f"Dünya yüklenemedi ({world_id}): {exc}")
+                    return None
             if not isinstance(world, dict):
                 return None
             world.setdefault("players", {})
@@ -218,25 +257,42 @@ class WorldStore:
             return world
 
     # ------------------------------------------------------------- oyuncu kimliği
-    def resolve_identity(self, world_id: str, ip: str, requested_name: str) -> dict:
-        """IP kayıtlıysa kayıtlı ismi döndürür; değilse yeni kayıt açar.
+    def resolve_identity(self, world_id: str, ip: str, requested_name: str,
+                         client_id: str | None = None) -> dict:
+        """Oyuncuyu sabit client_id ile çözer (yoksa IP yedeği); kayıtlıysa onu döndürür.
 
-        Dönen sözlük: name, returning, gold, pets, equipped, next_pet_id,
-        color, total_players, world_name.
+        client_id anahtarlı kayıt yoksa eski IP kayıtlı kayıt taşınır (migran).
+        Dönen sözlük: name, returning, gold, pets, equipped, next_pet_id, color,
+        pet_slot_bonus, achievements, has_skateboard, skate_equipped, save_key,
+        client_id, total_players, world_name.
         """
         ip = str(ip or "0.0.0.0")
+        cid = str(client_id or "").strip()
+        if not _CLIENT_ID_RE.match(cid):
+            cid = ""
+        key = f"cid:{cid}" if cid else ip
         with self.lock:
             world = self.load_world(world_id)
             if world is None:
                 raise FileNotFoundError(f"Dünya bulunamadı: {world_id}")
             players = world.setdefault("players", {})
-            rec = players.get(ip)
+            rec = players.get(key)
             returning = bool(isinstance(rec, dict) and rec.get("name"))
+            if not returning and cid:
+                legacy = players.get(ip)
+                if isinstance(legacy, dict) and legacy.get("name") and not legacy.get("client_id"):
+                    rec = players.pop(ip)
+                    rec["client_id"] = cid
+                    rec["last_ip"] = ip
+                    players[key] = rec
+                    returning = True
+                    log("INFO", f"Oyuncu kaydı IP anahtarından client_id anahtarına taşındı "
+                                f"({world_id}, '{rec.get('name')}').")
             if returning:
                 rec["last_seen"] = now_ts()
                 name = sanitize_name(rec.get("name"), "Oyuncu", 16)
                 rec["name"] = name
-                gold = max(0, int(rec.get("gold", 0) or 0))
+                gold = max(0, _safe_int(rec.get("gold", 0), 0))
                 pets = [p for p in (rec.get("pets") or []) if isinstance(p, dict)]
                 try:
                     pet_slot_bonus = max(0, int(rec.get("pet_slot_bonus", 0) or 0))
@@ -245,15 +301,16 @@ class WorldStore:
                 equipped = [str(u) for u in (rec.get("equipped") or [])][:MAX_EQUIPPED + pet_slot_bonus]
                 valid = {str(p.get("uid")) for p in pets}
                 equipped = [u for u in equipped if u in valid]
-                next_pet_id = max(1, int(rec.get("next_pet_id", len(pets) + 1) or 1))
-                color = abs(int(rec.get("color", len(players) % 4))) % 4
+                next_pet_id = max(1, _safe_int(rec.get("next_pet_id", len(pets) + 1), len(pets) + 1))
+                color = abs(_safe_int(rec.get("color", len(players) % 4), len(players) % 4)) % 4
                 achievements = [str(a) for a in (rec.get("achievements") or []) if isinstance(a, str)]
                 has_skateboard = bool(rec.get("has_skateboard", False))
                 skate_equipped = bool(rec.get("skate_equipped", False)) and has_skateboard
                 rec.update({"gold": gold, "pets": pets, "equipped": equipped,
                             "next_pet_id": next_pet_id, "color": color,
                             "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
-                            "has_skateboard": has_skateboard, "skate_equipped": skate_equipped})
+                            "has_skateboard": has_skateboard, "skate_equipped": skate_equipped,
+                            "client_id": cid or str(rec.get("client_id") or ""), "last_ip": ip})
             else:
                 name = sanitize_name(requested_name, "Oyuncu", 16)
                 if name == "Oyuncu":
@@ -272,9 +329,10 @@ class WorldStore:
                     "next_pet_id": next_pet_id, "color": color,
                     "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
                     "has_skateboard": has_skateboard, "skate_equipped": skate_equipped,
+                    "client_id": cid, "last_ip": ip,
                     "first_seen": now_ts(), "last_seen": now_ts(),
                 }
-                players[ip] = rec
+                players[key] = rec
             world["updated"] = now_ts()
             _write_json_atomic(self._path(world_id), world)
         log("INFO", f"Kimlik çözüldü: {ip} -> '{name}' "
@@ -284,6 +342,7 @@ class WorldStore:
             "equipped": list(equipped), "next_pet_id": next_pet_id, "color": color,
             "pet_slot_bonus": int(pet_slot_bonus), "achievements": list(achievements),
             "has_skateboard": bool(has_skateboard), "skate_equipped": bool(skate_equipped),
+            "save_key": key, "client_id": cid,
             "total_players": len(players), "world_name": world.get("name", "Dünya"),
         }
 
@@ -298,30 +357,30 @@ class WorldStore:
             players = world.setdefault("players", {})
             for p in runtime_players:
                 ip = str(p.get("ip", "0.0.0.0"))
-                prev = players.get(ip, {}) if isinstance(players.get(ip), dict) else {}
+                key = str(p.get("save_key") or ip)
+                prev = players.get(key, {}) if isinstance(players.get(key), dict) else {}
 
-                def _int_or(key, fallback):
-                    try:
-                        return int(p.get(key, fallback))
-                    except (TypeError, ValueError):
-                        return int(fallback)
+                def _int_or(fkey, fallback):
+                    return _safe_int(p.get(fkey, fallback), fallback)
 
                 pet_slot_bonus = max(0, _int_or("pet_slot_bonus", prev.get("pet_slot_bonus", 0) or 0))
                 achievements = [str(a) for a in (p.get("achievements") or prev.get("achievements") or [])
                                 if isinstance(a, str)]
                 has_skateboard = bool(p.get("has_skateboard", prev.get("has_skateboard", False)))
                 skate_equipped = bool(p.get("skate_equipped", prev.get("skate_equipped", False))) and has_skateboard
-                players[ip] = {
+                players[key] = {
                     "name": sanitize_name(p.get("name"), "Oyuncu", 16),
-                    "gold": max(0, int(p.get("gold", 0))),
+                    "gold": max(0, _int_or("gold", prev.get("gold", 0) or 0)),
                     "pets": [dict(pet) for pet in (p.get("pets") or [])],
                     "equipped": [str(u) for u in (p.get("equipped") or [])][:MAX_EQUIPPED + pet_slot_bonus],
-                    "next_pet_id": max(1, int(p.get("next_pet_id", 1))),
-                    "color": abs(int(p.get("color", 0))) % 4,
+                    "next_pet_id": max(1, _int_or("next_pet_id", prev.get("next_pet_id", 1) or 1)),
+                    "color": abs(_int_or("color", prev.get("color", 0) or 0)) % 4,
                     "pet_slot_bonus": pet_slot_bonus,
                     "achievements": achievements,
                     "has_skateboard": has_skateboard,
                     "skate_equipped": skate_equipped,
+                    "client_id": str(p.get("client_id") or prev.get("client_id") or ""),
+                    "last_ip": ip,
                     "first_seen": prev.get("first_seen", now_ts()),
                     "last_seen": now_ts(),
                 }
