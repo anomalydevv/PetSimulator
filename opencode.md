@@ -80,3 +80,21 @@
 - `game/layout.py`: `GATE_COST = 150_000`; docstring güncel.
 - `game/play.py`, `net/server.py`, `app.py`: tüm 1.0M metinleri `fmt_int(GATE_COST)` / 150K olarak güncellendi.
 - Durum: tamamlandı.
+
+## Buz dünyası + 750K geçidi + dev sandık/merkez yığını + tüccarlar + kaykay (9. tur)
+- `game/layout.py`: Ormanın kuzeyinde buz dünyası (x 58.2-98, z -54..-16.2, merkez 78.1,-35.1); ikinci geçit orman kuzeyinde `ICE_GATE_COST=750K` (koridor + kemer). Yeni dünyalar bu zincirle ekleniyor: ana -> orman -> buz; eski kayıtlar `normalize_saved_gold` ile buz düğümlerini otomatik kazanır. Altın Value'su zon çarpanıyla artar, boy büyümez: `ZONE_VALUE_MULT` main 1 / forest 4 / ice 12. Orman altınları sandık ağırlıklı yeniden dengelendi; en büyük orman yığını `Dev Altın Sandığı` (huge, x3 değer, 1.9 ölçek). Buz merkezinde sabit `i999` dev yığını (2.4M kapasite, 2.4 ölçek, 30 sn'de aynı noktada yeniden dolar).
+- `config.py`: `ICE_EGG_COST=4000`, `SNOW_EGG_COST=20000`, `FROST_EGG_COST=120000`, `PET_SLOT_BASE_COST=50000`, `PET_SLOT_COST_STEP=25000`, `SKATEBOARD_COST=250000`, kaykay hızları 15.5/19.
+- `game/economy.py`: 3 buz kasası (Buz/Kar/Ayaz) + 9 pet (Penguen/Fok/Mors, Kar Baykuşu/Kutup Ayısı/Ayaz Ejderi, Ayaz Pengueni/Buzul Foku/Kutup Kralı; bonus 90-2100). `slot_limit(bonus)` / `slot_cost(bonus)` (50K, her alışta +25K); `equip_pet`/`click_gain`/`equipped_bonus` limit parametreli.
+- `game/model_defs.py`: 6 yeni tür (penguin, seal, walrus, snowowl, polarbear, frostwyrm), 3 buz kasası standı, 2 tüccar tezgâhı (slot/skate), `skateboard.psm`. `game/assets.py`: yeni PSM/palet/prop kayıtları, `egg_crates` 8 kasa.
+- `game/world_render.py`: buz zemini (kar + buz patikası), bölge dışı kar çamları/buz sivriléri, orman ağaçları buz bölgesini dışlar; buz kasaları + tüccar tezgâhları + döndürülmüş buz geçit kemeri çizimi; dev yığınlarda `scale_factor` ölçeği; `draw_character(..., skateboard)` yerde kayan kaykay + öne eğilme (uçuş yok). `game/ui.py`: 6 yeni tür ikonu, `toast_box(left=)` sol sabitleme.
+- `game/world_store.py`: oyuncu kaydına `pet_slot_bonus`, `achievements`, `has_skateboard`, `skate_equipped` kalıcı alanları.
+- `net/server.py`: `unlock_ice_gate` (750K, kalıcı), `buy_slot` (kademeli fiyat), `skateboard` (250K al / tak-çıkar); hız sınırı kaykaylıyken 19; `_deplete_node` merkez yığınında `buz_merkez_yigini` başarımını bir kez verir; snapshot'a `pet_slots/skate/achievements` + altın `zone/huge/scale_factor` + buz geçidi durumu; welcome config'e yeni maliyetler.
+- `game/play.py`: E bağlamı kasa > buz geçidi > orman geçidi > yuva tüccarı > kaykay tüccarı > envanter; HUD/panel dinamik yuva limiti (5+ yuva ızgarası), yeni tür sekmeleri/saldırı FX'leri (frost nefesi dahil); kaykay hızı + kar serpintisi izi; geçit/tüccar tabelaları; bildirimler solda (oyuncu kartının altında). `app.py`: menü bildirimi solda, yardım metni buz dünyasıyla güncellendi.
+- Doğrulama: `py_compile` temiz; headless sunucu testi (kapı 750K düşümü, slot 50K/75K, kaykay al/tak-çıkar, buz yumurtası, merkez bitirme + başarım kalıcılığı, eski kayda buz düğümü eklenmesi) geçti; yeni PSM'ler derlendi; ekran görüntüleriyle buz merkezi/kasalar/tüccarlar/kaykay görsel kontrol edildi.
+- Durum: tamamlandı.
+
+## Liderlik tablosu (Tab) + yardım paneli kapatma (10. tur)
+- `game/play.py`: `leaderboard_open` durumu; **Tab** açar/kapar (ESC ve "Kapat [Tab]" butonu da kapatır; envanter/yumurta/duraklatma açıkken veya yazarken Tab yok sayılır, hareket/kazma kilitlenir). `_draw_leaderboard`: snapshot oyuncuları altına göre sıralı; sıra rozeti (ilk 3 altın/gümüş/bronz), oyuncu (renk noktası, SEN vurgusu), altın, pet sayısı/takılı sayısı, tık gücü. Duraklatma ekranına Tab satırı eklendi.
+- `app.py`: yardım paneli artık üst sağda **Kapat [ESC]** düğmesi, alttaki "Anladım", ESC ve panel dışına tıklama ile kapatılabiliyor (menü + dünyalar ekranında); kontrol metnine Tab satırı eklendi.
+- Doğrulama: `py_compile` temiz; ekran görüntüleriyle liderlik tablosu ve yardım paneli (kapat düğmesi görünür) görsel kontrol edildi.
+- Durum: tamamlandı.
