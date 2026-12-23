@@ -35,6 +35,12 @@ PET_RIG = {
     "gecko": {"hy": 0.26, "hz": 0.48, "ty": 0.12, "tz": -0.42},
     "anaconda": {"hy": 0.66, "hz": 0.24, "ty": 0.12, "tz": -0.36},
     "dragon": {"hy": 0.70, "hz": 0.28, "ty": 0.24, "tz": -0.36},
+    "penguin": {"hy": 0.86, "hz": 0.30, "ty": 0.12, "tz": -0.30},
+    "seal": {"hy": 0.34, "hz": 0.62, "ty": 0.16, "tz": -0.48},
+    "walrus": {"hy": 0.55, "hz": 0.58, "ty": 0.16, "tz": -0.42},
+    "snowowl": {"hy": 0.84, "hz": 0.30, "ty": 0.14, "tz": -0.32},
+    "polarbear": {"hy": 0.78, "hz": 0.52, "ty": 0.52, "tz": -0.52},
+    "frostwyrm": {"hy": 0.70, "hz": 0.28, "ty": 0.24, "tz": -0.36},
 }
 
 # --------------------------------------------------------------------------- gürültü
@@ -198,6 +204,7 @@ class WorldRenderer:
         self._build_walls(mesh)
         self._build_pebbles(mesh)
         self._build_forest(mesh)
+        self._build_ice(mesh)
         return mesh.to_model(shader)
 
     def _ground_height(self, x, z):
@@ -236,7 +243,7 @@ class WorldRenderer:
 
     def _build_forest(self, mesh: TriMesh):
         """Doğu duvarının arkasındaki yağmur ormanı bölgesi: zemin, tepe ve ağaçlar."""
-        x0, x1, z0, z1 = 55.0, 108.0, -27.0, 51.0
+        x0, x1, z0, z1 = 55.0, 108.0, -14.0, 51.0
         step = 4.0
         nx = int((x1 - x0) / step)
         nz = int((z1 - z0) / step)
@@ -273,6 +280,8 @@ class WorldRenderer:
             tz = rng.uniform(-25.0, 49.0)
             if layout.inside_forest(tx, tz, margin=-1.2):
                 continue
+            if layout.inside_ice(tx, tz, margin=-1.2) or layout.in_ice_corridor(tx, tz, margin=2.6):
+                continue
             if abs(tz - layout.GATE_Z) < 5.2 and tx < 67.0:
                 continue
             if any(math.hypot(tx - ox, tz - oz) < 4.2 for ox, oz in placed):
@@ -291,6 +300,86 @@ class WorldRenderer:
             add_ico_blob(mesh, (tx + rng.uniform(-0.8, 0.8), gy + th + cr * 0.62, tz + rng.uniform(-0.7, 0.7)),
                          (cr * 0.62, cr * 0.5, cr * 0.62), cols, seed=13000 + len(placed), jitter=0.2,
                          shade_lo=0.86, shade_hi=1.1)
+
+    def _ice_ground(self, px, pz):
+        h = 0.035
+        if layout.inside_ice(px, pz, margin=-1.0) or layout.in_ice_corridor(px, pz, margin=-0.4):
+            return h
+
+        def _rect_dist(x0, x1, z0, z1):
+            dx = max(x0 - px, 0.0, px - x1)
+            dz = max(z0 - pz, 0.0, pz - z1)
+            return math.hypot(dx, dz)
+
+        edge = min(
+            _rect_dist(layout.ICE_MIN_X, layout.ICE_MAX_X, layout.ICE_MIN_Z, layout.ICE_MAX_Z),
+            _rect_dist(layout.ICE_GATE_X - layout.ICE_GATE_CORRIDOR_HALF,
+                       layout.ICE_GATE_X + layout.ICE_GATE_CORRIDOR_HALF,
+                       layout.ICE_MAX_Z, layout.FOREST_MIN_Z),
+        )
+        k = smoothstep(0.0, 13.0, edge)
+        return h + k * (1.6 + 4.6 * fbm(px * 0.06 + 8.2, pz * 0.06 + 4.4, 91))
+
+    def _build_ice(self, mesh: TriMesh):
+        """Ormanın kuzeyindeki buz dünyası: kar zemini, buz patikası, kar çamları ve buz sivriléri."""
+        x0, x1, z0, z1 = 55.0, 108.0, -68.0, -14.0
+        step = 4.0
+        nx = int((x1 - x0) / step)
+        nz = int((z1 - z0) / step)
+        for iz in range(nz):
+            za, zb = z0 + iz * step, z0 + (iz + 1) * step
+            for ix in range(nx):
+                xa, xb = x0 + ix * step, x0 + (ix + 1) * step
+                ha = self._ice_ground(xa, za)
+                hb = self._ice_ground(xb, za)
+                hc = self._ice_ground(xb, zb)
+                hd = self._ice_ground(xa, zb)
+                p00, p10, p11, p01 = (xa, ha, za), (xb, hb, za), (xb, hc, zb), (xa, hd, zb)
+                cx, cz = (xa + xb) * 0.5, (za + zb) * 0.5
+                n = fbm(cx * 0.05 + 11.0, cz * 0.05 + 6.0, 43, 3)
+                n2 = value_noise(cx * 0.15, cz * 0.15, 29)
+                base = mix((168, 202, 232), (214, 233, 248), max(0.0, min(1.0, n * 1.25 - 0.08)))
+                base = mix(base, (138, 184, 226), max(0.0, n2 - 0.60) * 1.1)
+                if layout.in_ice_corridor(cx, cz, margin=0.8) or (
+                        abs(cx - layout.ICE_GATE_X) < 3.4 and cz > layout.ICE_MAX_Z - 6.0):
+                    base = mix(base, (150, 200, 240), 0.8)  # buz patikası
+                elif math.hypot(cx - layout.ICE_CENTER_X, cz - layout.ICE_CENTER_Z) < 7.0:
+                    base = mix(base, (192, 220, 246), 0.55)
+                rng = random.Random((ix * 73856093) ^ (iz * 19349663) ^ 0x1CE5)
+                _add_tri_up(mesh, p00, p10, p11, shade(base, rng.uniform(0.96, 1.04)))
+                _add_tri_up(mesh, p00, p11, p01, shade(base, rng.uniform(0.95, 1.03)))
+        # Bölge dışındaki kar çamları ve buz sivriléri
+        rng = random.Random(1717)
+        placed: list[tuple[float, float]] = []
+        pine_cols = [(44, 96, 88), (58, 118, 100), (76, 138, 110)]
+        attempts = 0
+        while len(placed) < 30 and attempts < 900:
+            attempts += 1
+            tx = rng.uniform(57.0, 106.0)
+            tz = rng.uniform(-66.0, -16.0)
+            if layout.inside_ice(tx, tz, margin=-1.2) or layout.in_ice_corridor(tx, tz, margin=2.6):
+                continue
+            if layout.inside_forest(tx, tz, margin=-1.2):
+                continue
+            if any(math.hypot(tx - ox, tz - oz) < 4.4 for ox, oz in placed):
+                continue
+            placed.append((tx, tz))
+            gy = self._ice_ground(tx, tz)
+            if rng.random() < 0.42:
+                # Buz sivrişi
+                bh = rng.uniform(2.2, 5.0)
+                add_cylinder(mesh, (tx, gy - 0.1, tz), rng.uniform(0.5, 0.95), bh,
+                             rng.choice([(150, 205, 240), (175, 225, 252), (205, 238, 255)]),
+                             sides=6, top_radius=0.03)
+            else:
+                # Karlı çam: gövde + üç katmanlı koni benzeri silindirler
+                th = rng.uniform(1.4, 2.6)
+                add_cylinder(mesh, (tx, gy - 0.05, tz), 0.16, th, (92, 64, 44), sides=7)
+                col = rng.choice(pine_cols)
+                for lvl, (rad, yy) in enumerate(((1.15, th), (0.85, th + 0.75), (0.5, th + 1.5))):
+                    add_cylinder(mesh, (tx, gy + yy, tz), rad, 0.9, shade(col, 1.0 - lvl * 0.06),
+                                 sides=8, top_radius=rad * 0.32)
+                add_cylinder(mesh, (tx, gy + th + 2.25, tz), 0.28, 0.5, (240, 248, 255), sides=8, top_radius=0.03)
 
     def _build_ground(self, mesh: TriMesh):
         step = 3.0
@@ -536,8 +625,27 @@ class WorldRenderer:
         rf_bob = math.sin(time * 1.4 + 5.0) * 0.025
         draw_model_ex(self.assets.shadow, (rf_x, 0.055, rf_z), AX_Y, 0.0, (1.05, 1.0, 1.05))
         draw_model_ex(self.assets.egg_stand_rainforest, (rf_x, 0.045 + rf_bob, rf_z), AX_Y, -90.0, 0.92)
+        # Buz dünyasındaki üç kasa (buz, kar, ayaz) yan yana
+        ice_crate_models = (self.assets.egg_stand_ice, self.assets.egg_stand_snow, self.assets.egg_stand_frost)
+        for i, sx in enumerate(layout.ICE_CRATE_XS):
+            bob = math.sin(time * 1.4 + 9.0 + i * 1.9) * 0.03
+            draw_model_ex(self.assets.shadow, (sx, 0.06, layout.ICE_CRATE_Z), AX_Y, 0.0, (1.02, 1.0, 1.02))
+            draw_model_ex(ice_crate_models[i], (sx, 0.055 + bob, layout.ICE_CRATE_Z), AX_Y, 180.0, 0.94)
+        # Tüccar tezgâhları: ormanda pet yuvası, buzda kaykay
+        slot_bob = math.sin(time * 1.1 + 2.0) * 0.008
+        draw_model_ex(self.assets.shadow, (layout.SLOT_MERCHANT_X, 0.06, layout.SLOT_MERCHANT_Z),
+                      AX_Y, 0.0, (1.5, 1.0, 1.1))
+        draw_model_ex(self.assets.merchant_slot, (layout.SLOT_MERCHANT_X, 0.05 + slot_bob, layout.SLOT_MERCHANT_Z),
+                      AX_Y, -90.0, 1.0)
+        skate_bob = math.sin(time * 1.1 + 4.0) * 0.008
+        draw_model_ex(self.assets.shadow, (layout.SKATE_MERCHANT_X, 0.06, layout.SKATE_MERCHANT_Z),
+                      AX_Y, 0.0, (1.5, 1.0, 1.1))
+        draw_model_ex(self.assets.merchant_skate, (layout.SKATE_MERCHANT_X, 0.055 + skate_bob, layout.SKATE_MERCHANT_Z),
+                      AX_Y, -90.0, 1.0)
         # Doğu duvarındaki geçit kemeri
         draw_model_ex(self.assets.gate_arch, (layout.GATE_ARCH_X, 0.0, layout.GATE_Z), AX_Y, 0.0, 1.0)
+        # Orman kuzeyindeki buz geçidi kemeri (kuzey geçişine uygun döndürülmüş)
+        draw_model_ex(self.assets.gate_arch, (layout.ICE_GATE_X, 0.02, layout.ICE_GATE_Z), AX_Y, 90.0, 1.0)
         # Maden girişi (kuzey duvarına gömülü)
         gate_pos = (0.0, 0.0, -54.6)
         draw_model_ex(self.assets.shadow, (gate_pos[0], 0.025, gate_pos[2] + 1.2), AX_Y, 0.0, (3.2, 1.0, 2.0))
@@ -549,12 +657,20 @@ class WorldRenderer:
 
     # ------------------------------------------------------------- çizim: altınlar
     @staticmethod
-    def _gold_scale(kind: str, tier: int, capacity: int) -> float:
+    def _gold_scale(kind: str, tier: int, capacity: int, node: dict | None = None) -> float:
         if kind == "pile":
-            return 1.0
-        if kind == "chest":
-            return 1.0 + 0.07 * tier
-        return 1.0 + 0.06 * tier
+            scale = 1.0
+        elif kind == "chest":
+            scale = 1.0 + 0.07 * tier
+        else:
+            scale = 1.0 + 0.06 * tier
+        # Özel dev yığınlar (ormandaki dev sandık, buz merkez yığını) bilinçli olarak daha büyük çizilir
+        if node is not None and node.get("huge"):
+            try:
+                scale *= float(node.get("scale_factor") or (1.9 if kind == "chest" else 2.4))
+            except (TypeError, ValueError):
+                scale *= 1.9 if kind == "chest" else 2.4
+        return scale
 
     @staticmethod
     def _gold_radius(kind: str, tier: int) -> float:
@@ -567,7 +683,10 @@ class WorldRenderer:
         h = {"pile": (0.35, 0.6, 0.85, 1.15, 1.5), "chest": (0.65, 0.7, 0.76), "barrel": (0.65, 0.7, 0.76)}
         kind = node.get("kind", "pile")
         tier = max(0, min(len(h[kind]) - 1, int(node.get("tier", 0))))
-        return (float(node["x"]), h[kind][tier], float(node["z"]))
+        y = h[kind][tier]
+        if node.get("huge"):
+            y *= float(node.get("scale_factor") or 1.9)
+        return (float(node["x"]), y, float(node["z"]))
 
     @staticmethod
     def gold_visual(node: dict) -> tuple[str, int]:
@@ -600,8 +719,8 @@ class WorldRenderer:
             x, z = float(node["x"]), float(node["z"])
             yaw = float(node.get("rot", 0.0))
             model = self.assets.gold_model(kind, tier)
-            scale = self._gold_scale(kind, tier, int(node.get("capacity", 0)))
-            shadow_r = self._gold_radius(kind, tier) * 0.92
+            scale = self._gold_scale(kind, tier, int(node.get("capacity", 0)), node)
+            shadow_r = self._gold_radius(kind, tier) * 0.92 * (scale if node.get("huge") else 1.0)
             draw_model_ex(self.assets.shadow, (x, base_y + 0.032, z), AX_Y, 0.0, (shadow_r, 1.0, shadow_r * 0.92))
             if kind == "pile":
                 bob = 0.0
@@ -614,38 +733,48 @@ class WorldRenderer:
                 draw_model_ex(model, (x, base_y + 0.02 + max(0.0, bob), z), AX_Y, yaw, scale)
             if hover_id == node.get("id"):
                 r = self._gold_radius(kind, tier) * (0.94 + 0.06 * math.sin(time * 7.0))
+                if node.get("huge"):
+                    r *= scale
                 draw_model_ex(self.ring_model, (x, base_y + 0.04, z), AX_Y, time * 80.0, (r, 1.0, r))
 
     # ------------------------------------------------------------- çizim: karakter
     def draw_character(self, color_idx: int, x, y, z, yaw_deg: float, phase: float, moving: bool,
-                       time: float, scale: float = 1.0, shadow: bool = True):
+                       time: float, scale: float = 1.0, shadow: bool = True, skateboard: bool = False):
         parts = self.assets.characters[int(color_idx) % len(self.assets.characters)]
         if shadow:
             draw_model_ex(self.assets.shadow, (x, y + 0.025, z), AX_Y, 0.0,
                           (0.86 * scale, 1.0, 0.82 * scale))
+        if skateboard:
+            # Kaykay: ayakların altında, yerde kayar (uçuş yok); hafif öne eğilme
+            draw_model_ex(self.assets.skateboard, (x, y + 0.015, z), AX_Y, yaw_deg, scale)
         if moving:
-            swing = math.sin(phase) * 30.0
-            bob = abs(math.sin(phase)) * 0.045
+            swing = math.sin(phase) * (4.0 if skateboard else 30.0)
+            bob = abs(math.sin(phase)) * (0.012 if skateboard else 0.045)
             head_nod = math.sin(phase * 2.0) * 2.2
         else:
             swing = math.sin(time * 1.6 + color_idx) * 2.2
             bob = math.sin(time * 1.8 + color_idx * 0.7) * 0.014
             head_nod = math.sin(time * 1.2 + color_idx) * 1.2
-        hip_y = y + 0.62 * scale + bob
+        hip_y = y + 0.62 * scale + bob + (0.10 * scale if skateboard else 0.0)
         # Bacaklar
         for side, ang in ((-1.0, swing), (1.0, -swing)):
             ox, oz = rot_y_point(side * 0.17 * scale, 0.0, yaw_deg)
             axis, angle = yaw_swing_axis_angle(yaw_deg, ang)
             draw_model_ex(parts["leg"], (x + ox, hip_y, z + oz), axis, angle, scale)
-        # Gövde
-        draw_model_ex(parts["body"], (x, hip_y, z), AX_Y, yaw_deg, scale)
-        # Kollar (bacakların tersi)
-        for side, ang in ((-1.0, -swing), (1.0, swing)):
+        # Gövde (kaykayla giderken hafif öne eğik)
+        if skateboard and moving:
+            axis, angle = yaw_swing_axis_angle(yaw_deg, -9.0)
+            draw_model_ex(parts["body"], (x, hip_y, z), axis, angle, scale)
+        else:
+            draw_model_ex(parts["body"], (x, hip_y, z), AX_Y, yaw_deg, scale)
+        # Kollar (bacakların tersi; kaykayda denge için açık)
+        arm_swing = swing * (0.35 if skateboard else 1.0)
+        for side, ang in ((-1.0, -arm_swing), (1.0, arm_swing)):
             ox, oz = rot_y_point(side * 0.445 * scale, 0.0, yaw_deg)
             axis, angle = yaw_swing_axis_angle(yaw_deg, ang)
             draw_model_ex(parts["arm"], (x + ox, hip_y + 0.585 * scale, z + oz), axis, angle, scale)
         # Kafa
-        axis, angle = yaw_swing_axis_angle(yaw_deg, head_nod)
+        axis, angle = yaw_swing_axis_angle(yaw_deg, (-6.0 if (skateboard and moving) else head_nod))
         draw_model_ex(parts["head"], (x, hip_y + 0.675 * scale, z), axis, angle, scale)
         top_y = hip_y + 0.675 * scale + 0.86 * scale
         return (x, top_y, z)
