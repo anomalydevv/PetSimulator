@@ -572,6 +572,88 @@ def pet_icon(cx, cy, r, palette, species="cat", alpha=255):
         ellipse(0.10, 0.34, 0.055, 0.045, nose)
         # ağızdan çıkan alev kıvılcımı
         tri(-0.10, 0.74, 0.10, 0.74, 0.0, 1.02, fire)
+    elif sp == "penguin":
+        wing = col("wing", (36, 52, 80))
+        for sgn in (-1, 1):
+            ellipse(sgn * 0.88, 0.10, 0.30, 0.62, wing)
+        ellipse(0, 0.08, 0.96, 1.08, fur)
+        ellipse(0, 0.34, 0.62, 0.76, belly)
+        for sgn in (-1, 1):
+            ellipse(sgn * 0.34, 1.06, 0.20, 0.10, nose)
+            circle(sgn * 0.34, -0.34, 0.145, eye)
+            circle(sgn * 0.295, -0.40, 0.048, glint)
+        tri(-0.16, 0.16, 0.16, 0.16, 0.0, 0.44, nose)
+        ellipse(-0.52, -0.46, 0.16, 0.12, belly)
+        ellipse(0.52, -0.46, 0.16, 0.12, belly)
+    elif sp == "seal":
+        ellipse(-0.92, 0.52, 0.34, 0.22, fur_light)
+        ellipse(0.92, 0.52, 0.34, 0.22, fur_light)
+        ellipse(0, 0.14, 1.14, 0.86, fur)
+        ellipse(-0.42, -0.30, 0.20, 0.14, fur_dark)
+        ellipse(0.30, -0.44, 0.18, 0.13, fur_dark)
+        ellipse(0, 0.38, 0.62, 0.38, belly)
+        ellipse(0, 0.22, 0.14, 0.09, nose)
+        for sgn in (-1, 1):
+            circle(sgn * 0.36, -0.08, 0.15, eye)
+            circle(sgn * 0.315, -0.14, 0.05, glint)
+            line(sgn * 0.22, 0.34, sgn * 0.52, 0.42, 0.03, white)
+            line(sgn * 0.22, 0.42, sgn * 0.48, 0.54, 0.03, white)
+    elif sp == "walrus":
+        tusk = col("tusk", (252, 246, 226))
+        circle(0, 0.04, 1.02, fur)
+        ellipse(0, 0.36, 0.66, 0.42, belly)
+        tri(-0.30, 0.42, -0.12, 0.42, -0.20, 0.92, tusk)
+        tri(0.12, 0.42, 0.30, 0.42, 0.20, 0.92, tusk)
+        ellipse(0, 0.20, 0.20, 0.13, nose)
+        for sgn in (-1, 1):
+            circle(sgn * 0.38, -0.10, 0.15, eye)
+            circle(sgn * 0.335, -0.16, 0.05, glint)
+            circle(sgn * 0.18, 0.38, 0.04, fur_dark)
+            circle(sgn * 0.05, 0.44, 0.04, fur_dark)
+    elif sp == "snowowl":
+        wing = col("wing", (200, 214, 230))
+        for sgn in (-1, 1):
+            tri(sgn * 0.55, -0.80, sgn * 0.92, -1.30, sgn * 0.30, -0.78, fur)
+            ellipse(sgn * 0.82, 0.30, 0.24, 0.52, wing)
+        circle(0, 0.04, 1.0, fur)
+        ellipse(0, 0.06, 0.80, 0.82, belly)
+        for dx, dy in ((-0.24, 0.44), (0.22, 0.52), (0.0, 0.62)):
+            ellipse(dx, dy, 0.07, 0.10, fur_dark)
+        for sgn in (-1, 1):
+            ellipse(sgn * 0.34, -0.10, 0.21, 0.24, eye)
+            circle(sgn * 0.34, -0.10, 0.085, fur_dark)
+            circle(sgn * 0.30, -0.16, 0.035, white)
+        tri(-0.11, 0.24, 0.11, 0.24, 0.0, 0.46, nose)
+    elif sp == "polarbear":
+        for sgn in (-1, 1):
+            circle(sgn * 0.68, -0.80, 0.30, fur)
+            circle(sgn * 0.68, -0.78, 0.16, inner)
+        circle(0, 0.04, 1.0, fur)
+        ellipse(0, 0.36, 0.52, 0.38, belly)
+        ellipse(0, 0.18, 0.20, 0.13, nose)
+        line(0, 0.28, 0, 0.42, 0.035, fur_dark)
+        for sgn in (-1, 1):
+            circle(sgn * 0.36, -0.06, 0.145, eye)
+            circle(sgn * 0.315, -0.12, 0.05, glint)
+            ellipse(sgn * 0.70, 0.62, 0.20, 0.13, fur_light)
+    elif sp == "frostwyrm":
+        spike = col("spike", (238, 250, 255))
+        horn = col("horn", (230, 246, 255))
+        frost = col("mouth", (170, 240, 255))
+        tri(-0.62, -0.40, -0.42, -1.34, -0.14, -0.62, horn)
+        tri(0.62, -0.40, 0.42, -1.34, 0.14, -0.62, horn)
+        tri(-0.90, 0.02, -1.42, -0.24, -0.72, -0.42, spike)
+        tri(0.90, 0.02, 1.42, -0.24, 0.72, -0.42, spike)
+        tri(-0.20, -0.72, 0.20, -0.72, 0.0, -1.18, spike)
+        circle(0, 0.06, 1.0, fur)
+        ellipse(0, 0.36, 0.64, 0.44, fur_light)
+        ellipse(0, 0.62, 0.42, 0.20, belly)
+        for sgn in (-1, 1):
+            tri(sgn * 0.10, 0.58, sgn * 0.30, 0.58, sgn * 0.20, 0.82, white)
+            ellipse(sgn * 0.38, -0.06, 0.26, 0.19, eye)
+            ellipse(sgn * 0.38, -0.06, 0.06, 0.15, nose)
+            circle(sgn * 0.33, -0.14, 0.045, glint)
+        tri(-0.10, 0.74, 0.10, 0.74, 0.0, 1.02, frost)
     else:
         # Kedi: üçgen kulaklar, burun ve bıyıklar
         for sgn in (-1, 1):
@@ -735,13 +817,13 @@ def progress_bar(x, y, w, h, frac, fill=GOLD, bg=c((255, 255, 255, 26))):
         rl.draw_rectangle_rounded(_rect(x, y, max(h, w * frac), h), 0.5, 8, fill)
 
 
-def toast_box(txt, cx, y, kind="info", max_width=560):
-    """Üstte beliren bilgi kutusu; yükseklik döndürür."""
+def toast_box(txt, cx, y, kind="info", max_width=560, left=None):
+    """Üstte beliren bilgi kutusu; yükseklik döndürür. left verilirse kutu sola sabitlenir."""
     color = {"info": GOLD, "error": CORAL, "ok": TEAL, "warn": GOLD_DEEP}.get(kind, GOLD)
     lines = wrap_text(txt, 16, max_width - 44, "body")
     h = 20 + len(lines) * 22
     w = min(max_width, max(300, max(measure(ln, 16, "body")[0] for ln in lines) + 48))
-    x = cx - w / 2.0
+    x = float(left) if left is not None else cx - w / 2.0
     panel(x, y, w, h, fill=c((22, 25, 32, 246)), border=c((color.r, color.g, color.b, 150)), radius=12, shadow=True,
           line=1.3)
     panel(x, y, 6, h, fill=color, radius=3)
