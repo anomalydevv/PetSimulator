@@ -27,6 +27,8 @@ from config import (
     MINE_REACH,
     PET_ATTACK_INTERVAL,
     RESPAWN_SECONDS,
+    SKATEBOARD_BOOST_SPEED,
+    SKATEBOARD_COST,
     SNAPSHOT_HZ,
 )
 from game import economy, layout
@@ -35,6 +37,9 @@ from hnet.logging_system import log
 
 MAX_LINE_BUFFER = 262144
 MAX_INBOX_PER_UPDATE = 400
+
+CENTER_ACHIEVEMENT_ID = "buz_merkez_yigini"
+CENTER_ACHIEVEMENT_NAME = "Buz Dünyası'nın Kalbi"
 
 
 class ClientConn:
@@ -89,9 +94,11 @@ class GameServer:
         for item in normalized:
             node = dict(item)
             node["active"] = int(item.get("amount", 0)) > 0
-            node["respawn_at"] = None if node["active"] else now + RESPAWN_SECONDS
+            delay = layout.CENTER_RESPAWN_SECONDS if node.get("fixed") else RESPAWN_SECONDS
+            node["respawn_at"] = None if node["active"] else now + delay
             self._nodes[node["id"]] = node
         self.gate_unlocked = bool(world.get("gate_unlocked", False))
+        self.ice_gate_unlocked = bool(world.get("ice_gate_unlocked", False))
 
     # ------------------------------------------------------------- başlat / durdur
     def start(self, preferred_port: int = HNET_TCP_PORT, tries: int = HNET_TCP_PORT_TRIES) -> int:
@@ -319,6 +326,12 @@ class GameServer:
             self._on_sell(player, msg, now)
         elif kind == "unlock_gate":
             self._on_unlock_gate(player, now)
+        elif kind == "unlock_ice_gate":
+            self._on_unlock_ice_gate(player, now)
+        elif kind == "buy_slot":
+            self._on_buy_slot(player, now)
+        elif kind == "skateboard":
+            self._on_skateboard(player, now)
         elif kind == "bye":
             try:
                 conn.sock.close()
@@ -349,12 +362,16 @@ class GameServer:
             offset_r = 0.0 if slot == 0 else 1.3 + 0.3 * (slot % 3)
             x = layout.SPAWN_X + math.cos(angle) * offset_r
             z = layout.SPAWN_Z + math.sin(angle) * 0.8
-            x, z = layout.resolve_player_position(x, z, bool(self.gate_unlocked))
+            x, z = layout.resolve_player_position(x, z, bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
             player = {
                 "id": pid, "conn_id": conn.id, "ip": conn.ip,
                 "name": ident["name"], "returning": ident["returning"],
                 "gold": int(ident["gold"]), "pets": [dict(p) for p in ident["pets"]],
                 "equipped": list(ident["equipped"]), "next_pet_id": int(ident["next_pet_id"]),
+                "pet_slot_bonus": int(ident.get("pet_slot_bonus", 0) or 0),
+                "achievements": list(ident.get("achievements") or []),
+                "has_skateboard": bool(ident.get("has_skateboard", False)),
+                "skate_equipped": bool(ident.get("skate_equipped", False)),
                 "color": int(ident["color"]) % 4,
                 "x": x, "y": layout.ground_height(x, z), "z": z, "yaw": layout.SPAWN_YAW,
                 "moving": False, "last_move": now, "last_mine": 0.0, "joined": now,
@@ -377,6 +394,10 @@ class GameServer:
                 "max_players": MAX_PLAYERS, "respawn_seconds": RESPAWN_SECONDS,
                 "pet_attack_interval": PET_ATTACK_INTERVAL,
                 "gate_cost": layout.GATE_COST,
+                "ice_gate_cost": layout.ICE_GATE_COST,
+                "pet_slot_base_cost": 50_000,
+                "pet_slot_cost_step": 25_000,
+                "skateboard_cost": SKATEBOARD_COST,
                 "crates": economy.crate_infos(),
                 "egg_odds": economy.egg_odds(),
                 "pets": {k: {kk: vv for kk, vv in v.items() if kk != "palette"} for k, v in economy.PETS.items()},
@@ -402,16 +423,18 @@ class GameServer:
             return
         if not (math.isfinite(nx) and math.isfinite(nz) and math.isfinite(yaw)):
             return
-        nx, nz = layout.resolve_player_position(nx, nz, bool(self.gate_unlocked))
+        nx, nz = layout.resolve_player_position(nx, nz, bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
         dt = max(0.02, min(0.5, now - player.get("last_move", now)))
-        allowed = 10.5 * dt + 0.9
+        # Kaykayla hızlı kayılır ama uçulmaz; hız sınırı kaykaylıyken daha yüksektir
+        base_speed = SKATEBOARD_BOOST_SPEED if player.get("skate_equipped") else 10.5
+        allowed = base_speed * dt + 0.9
         dx, dz = nx - player["x"], nz - player["z"]
         dist = math.hypot(dx, dz)
         if dist > allowed and dist > 1e-6:
             # Hız sınırı: hedefe doğru yalnızca izin verilen kadar ilerle
             nx, nz = layout.resolve_player_position(player["x"] + dx / dist * allowed,
                                                      player["z"] + dz / dist * allowed,
-                                                     bool(self.gate_unlocked))
+                                                     bool(self.gate_unlocked), bool(self.ice_gate_unlocked))
             moved = allowed
         else:
             moved = dist
@@ -420,6 +443,31 @@ class GameServer:
         player["yaw"] = yaw % 360.0
         player["moving"] = bool(msg.get("moving", moved > 0.005))
         player["last_move"] = now
+
+    @staticmethod
+    def _player_limit(player: dict) -> int:
+        return economy.slot_limit(player.get("pet_slot_bonus", 0))
+
+    def _deplete_node(self, node: dict, player: dict, now: float) -> dict | None:
+        """Düğümü tüketilmiş işaretler; merkez yığınıysa başarımı döndürür."""
+        node["amount"] = 0
+        node["active"] = False
+        delay = layout.CENTER_RESPAWN_SECONDS if node.get("fixed") else RESPAWN_SECONDS
+        node["respawn_at"] = now + delay
+        self._dirty = True
+        if node.get("id") == layout.CENTER_NODE_ID:
+            owned = player.setdefault("achievements", [])
+            if CENTER_ACHIEVEMENT_ID not in owned:
+                owned.append(CENTER_ACHIEVEMENT_ID)
+                return {
+                    "t": "achievement", "id": CENTER_ACHIEVEMENT_ID,
+                    "name": CENTER_ACHIEVEMENT_NAME,
+                    "text": f"Başarım kazanıldı: {CENTER_ACHIEVEMENT_NAME}! "
+                            f"Buz dünyasının merkez yığınını bitirdin.",
+                    "x": node.get("x"), "z": node.get("z"),
+                    "achievements": list(owned),
+                }
+        return None
 
     def _on_mine(self, player: dict, msg: dict, now: float) -> None:
         if now - player.get("last_mine", 0.0) < MINE_COOLDOWN:
@@ -435,16 +483,15 @@ class GameServer:
                                               "text": "Altın yığınına biraz daha yaklaş."})
                 player["last_mine"] = now
                 return
-            gain_full = economy.click_gain(player["pets"], player["equipped"])
+            gain_full = economy.click_gain(player["pets"], player["equipped"], self._player_limit(player))
             applied = min(int(gain_full), int(node["amount"]))
             node["amount"] = int(node["amount"]) - applied
             player["gold"] = int(player["gold"]) + applied
             player["last_mine"] = now
             depleted = node["amount"] <= 0
+            achievement = None
             if depleted:
-                node["amount"] = 0
-                node["active"] = False
-                node["respawn_at"] = now + RESPAWN_SECONDS
+                achievement = self._deplete_node(node, player, now)
                 player["target"] = None
                 player["pet_next"] = 0.0
             else:
@@ -453,16 +500,20 @@ class GameServer:
                     player["target"] = node_id
                     player["pet_next"] = now + PET_ATTACK_INTERVAL
             self._dirty = True
+            respawn_delay = (layout.CENTER_RESPAWN_SECONDS if node.get("fixed") else RESPAWN_SECONDS) if depleted else 0
             result = {
                 "t": "mine_ok", "node": node_id, "amount": applied, "gain": gain_full,
                 "remaining": node["amount"], "gold": player["gold"], "depleted": depleted,
-                "respawn": RESPAWN_SECONDS if depleted else 0, "x": node["x"], "z": node["z"],
+                "respawn": respawn_delay, "x": node["x"], "z": node["z"],
                 "name": node["name"], "target": player.get("target"),
             }
         self._send_to_player(player, result)
+        if achievement is not None:
+            self._send_to_player(player, achievement)
+            log("INFO", f"Başarım: '{player['name']}' {CENTER_ACHIEVEMENT_NAME} başarımını kazandı.")
         if depleted:
             log("INFO", f"Altın tükendi: {node['name']} ({node_id}) -> '{player['name']}' tarafından; "
-                        f"{RESPAWN_SECONDS:.0f} sn sonra farklı yerde çıkacak.")
+                        f"{respawn_delay:.0f} sn sonra yeniden çıkacak.")
 
     def _process_pet_attacks(self, now: float) -> bool:
         """Takılı petler, oyuncunun tıkladığı altına 0.7 sn'de bir birlikte vurur.
@@ -488,12 +539,12 @@ class GameServer:
                     player["target"] = None
                     player["pet_next"] = 0.0
                     continue
-                equipped = list(player.get("equipped") or [])[:MAX_EQUIPPED]
+                equipped = list(player.get("equipped") or [])[:self._player_limit(player)]
                 if not equipped:
                     continue
                 if now < float(player.get("pet_next", 0.0)):
                     continue
-                total = economy.equipped_bonus(player["pets"], equipped)
+                total = economy.equipped_bonus(player["pets"], equipped, self._player_limit(player))
                 if total <= 0:
                     continue
                 applied = min(int(total), int(node["amount"]))
@@ -504,21 +555,24 @@ class GameServer:
                 player["pet_next"] = now + PET_ATTACK_INTERVAL
                 changed = True
                 depleted = node["amount"] <= 0
+                achievement = None
+                respawn_delay = 0
                 if depleted:
-                    node["amount"] = 0
-                    node["active"] = False
-                    node["respawn_at"] = now + RESPAWN_SECONDS
+                    achievement = self._deplete_node(node, player, now)
+                    respawn_delay = layout.CENTER_RESPAWN_SECONDS if node.get("fixed") else RESPAWN_SECONDS
                     player["target"] = None
                     player["pet_next"] = 0.0
                     depleted_logs.append(
                         f"Altın tükeniyor: {node['name']} ({node['id']}) -> '{player['name']}' petleri; "
-                        f"yeniden çıkış {RESPAWN_SECONDS:.0f} sn.")
+                        f"yeniden çıkış {respawn_delay:.0f} sn.")
                 deliveries.append((player, {
                     "t": "pet_hit", "node": node["id"], "amount": applied, "total": total,
                     "gold": player["gold"], "remaining": node["amount"], "depleted": depleted,
-                    "respawn": RESPAWN_SECONDS if depleted else 0, "x": node["x"], "z": node["z"],
+                    "respawn": respawn_delay, "x": node["x"], "z": node["z"],
                     "name": node["name"], "pet_count": len(equipped),
                 }))
+                if achievement is not None:
+                    deliveries.append((player, achievement))
         for player, event in deliveries:
             self._send_to_player(player, event)
         for line in depleted_logs:
@@ -553,7 +607,8 @@ class GameServer:
                 pet = economy.make_pet(roll["pet_id"], int(player["next_pet_id"]))
                 player["next_pet_id"] = int(player["next_pet_id"]) + 1
                 player["pets"].append(pet)
-                auto = len(player["equipped"]) < MAX_EQUIPPED
+                limit = self._player_limit(player)
+                auto = len(player["equipped"]) < limit
                 if auto:
                     player["equipped"].append(pet["uid"])
                 result = {
@@ -561,8 +616,9 @@ class GameServer:
                     "rarity_name": roll["rarity_name"], "bonus": pet["bonus"], "auto_equipped": auto,
                     "equipped": list(player["equipped"]), "gold": player["gold"],
                     "crate": crate_id, "crate_name": crate["name"], "cost": cost,
+                    "pet_slots": limit,
                     "total_pets": len(player["pets"]),
-                    "click_gain": economy.click_gain(player["pets"], player["equipped"]),
+                    "click_gain": economy.click_gain(player["pets"], player["equipped"], limit),
                 }
                 line = (f"Yumurta açıldı ({crate['name']}): '{player['name']}' -> {pet['name']} "
                         f"[{roll['rarity_name']}, +{pet['bonus']}] | kalan altın={player['gold']} | "
@@ -598,11 +654,104 @@ class GameServer:
                          "text": f"{name} geçidi açtı! Orman bölgesine yol açıldı."})
         log("INFO", f"Geçit açıldı: '{name}' {layout.GATE_COST} altın ödedi; orman bölgesi erişilebilir.")
 
+    def _on_unlock_ice_gate(self, player: dict, now: float) -> None:
+        with self.lock:
+            if self.ice_gate_unlocked:
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_ice_gate", "code": "open",
+                                              "text": "Buz geçidi zaten açık."})
+                return
+            if not self.gate_unlocked:
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_ice_gate", "code": "locked",
+                                              "text": "Önce doğu duvarındaki orman geçidini aç."})
+                return
+            if not layout.near_ice_gate(player["x"], player["z"]):
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_ice_gate", "code": "far",
+                                              "text": "Buz geçidine biraz daha yaklaş."})
+                return
+            if int(player["gold"]) < layout.ICE_GATE_COST:
+                need = f"{layout.ICE_GATE_COST // 1000}K"
+                self._send_to_player(player, {"t": "action_err", "action": "unlock_ice_gate", "code": "poor",
+                                              "text": f"Yetersiz altın. Buz geçidi için {need} altın gerekli."})
+                return
+            player["gold"] = int(player["gold"]) - layout.ICE_GATE_COST
+            self.ice_gate_unlocked = True
+            self._dirty = True
+            result = {"t": "ice_gate_unlocked", "ok": True, "gold": int(player["gold"]),
+                      "cost": layout.ICE_GATE_COST}
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        self._broadcast({"t": "toast", "kind": "ok",
+                         "text": f"{name} buz geçidini açtı! Buz dünyasına yol açıldı."})
+        log("INFO", f"Buz geçidi açıldı: '{name}' {layout.ICE_GATE_COST} altın ödedi; buz bölgesi erişilebilir.")
+
+    def _on_buy_slot(self, player: dict, now: float) -> None:
+        with self.lock:
+            if not layout.near_slot_merchant(player["x"], player["z"]):
+                self._send_to_player(player, {"t": "action_err", "action": "buy_slot", "code": "far",
+                                              "text": "Pet yuvası tüccarına biraz daha yaklaş."})
+                return
+            bonus = int(player.get("pet_slot_bonus", 0) or 0)
+            cost = economy.slot_cost(bonus)
+            if int(player["gold"]) < cost:
+                self._send_to_player(player, {"t": "action_err", "action": "buy_slot", "code": "poor",
+                                              "text": f"Yetersiz altın. Sonraki pet yuvası {cost} altın gerekli."})
+                return
+            player["gold"] = int(player["gold"]) - cost
+            bonus += 1
+            player["pet_slot_bonus"] = bonus
+            self._dirty = True
+            limit = economy.slot_limit(bonus)
+            next_cost = economy.slot_cost(bonus)
+            result = {
+                "t": "slot_bought", "ok": True, "gold": int(player["gold"]), "cost": cost,
+                "pet_slot_bonus": bonus, "pet_slots": limit, "next_cost": next_cost,
+                "text": f"Pet yuvası alındı! Artık {limit} pet takabilirsin. "
+                        f"Sonraki yuva: {next_cost} altın.",
+            }
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        log("INFO", f"Pet yuvası satın alındı: '{name}' -{cost} altın; toplam yuva={limit}.")
+
+    def _on_skateboard(self, player: dict, now: float) -> None:
+        with self.lock:
+            if not layout.near_skate_merchant(player["x"], player["z"]):
+                self._send_to_player(player, {"t": "action_err", "action": "skateboard", "code": "far",
+                                              "text": "Kaykay tüccarına biraz daha yaklaş."})
+                return
+            bought = False
+            cost = 0
+            if not player.get("has_skateboard"):
+                cost = int(SKATEBOARD_COST)
+                if int(player["gold"]) < cost:
+                    self._send_to_player(player, {"t": "action_err", "action": "skateboard", "code": "poor",
+                                                  "text": f"Yetersiz altın. Kaykay {cost} altın gerekli."})
+                    return
+                player["gold"] = int(player["gold"]) - cost
+                player["has_skateboard"] = True
+                player["skate_equipped"] = True
+                bought = True
+                text = "Kaykay alındı ve takıldı! Hızlıca kayabilirsin."
+            else:
+                player["skate_equipped"] = not bool(player.get("skate_equipped"))
+                text = ("Kaykay takıldı! Hızlıca kayabilirsin." if player["skate_equipped"]
+                        else "Kaykay çıkarıldı.")
+            self._dirty = True
+            result = {
+                "t": "skateboard_updated", "ok": True, "gold": int(player["gold"]), "cost": cost,
+                "bought": bought, "has_skateboard": bool(player["has_skateboard"]),
+                "skate": bool(player["skate_equipped"]), "skate_equipped": bool(player["skate_equipped"]),
+                "text": text,
+            }
+            name = player.get("name", "Oyuncu")
+        self._send_to_player(player, result)
+        log("INFO", f"Kaykay güncellendi: '{name}' alındı={bought} takılı={player.get('skate_equipped')}.")
+
     def _on_equip(self, player: dict, msg: dict, now: float) -> None:
         with self.lock:
-            ok, text = economy.equip_pet(player["pets"], player["equipped"], str(msg.get("pet", "")))
+            ok, text = economy.equip_pet(player["pets"], player["equipped"], str(msg.get("pet", "")),
+                                         self._player_limit(player))
             equipped = list(player["equipped"])
-            gain = economy.click_gain(player["pets"], equipped)
+            gain = economy.click_gain(player["pets"], equipped, self._player_limit(player))
             if ok:
                 self._dirty = True
         self._send_to_player(player, {"t": "pets_updated", "ok": ok, "text": text,
@@ -612,7 +761,7 @@ class GameServer:
         with self.lock:
             ok, text = economy.unequip_pet(player["equipped"], str(msg.get("pet", "")))
             equipped = list(player["equipped"])
-            gain = economy.click_gain(player["pets"], equipped)
+            gain = economy.click_gain(player["pets"], equipped, self._player_limit(player))
             if ok:
                 self._dirty = True
         self._send_to_player(player, {"t": "pets_updated", "ok": ok, "text": text,
@@ -648,9 +797,13 @@ class GameServer:
                 return False
             occupied = [(float(n["x"]), float(n["z"])) for n in self._nodes.values() if n.get("active")]
             for node in due:
-                old = (float(node["x"]), float(node["z"]))
-                new_x, new_z = layout.pick_gold_position(self._rng_respawn, occupied, avoid=old,
-                                                         zone=str(node.get("zone", "main")))
+                if node.get("fixed"):
+                    # Merkez yığını hep aynı noktada yeniden dolar
+                    new_x, new_z = float(node.get("fixed_x", layout.ICE_CENTER_X)), float(node.get("fixed_z", layout.ICE_CENTER_Z))
+                else:
+                    old = (float(node["x"]), float(node["z"]))
+                    new_x, new_z = layout.pick_gold_position(self._rng_respawn, occupied, avoid=old,
+                                                             zone=str(node.get("zone", "main")))
                 occupied.append((new_x, new_z))
                 node["x"], node["z"] = new_x, new_z
                 node["rot"] = round(self._rng_respawn.uniform(0.0, 360.0), 1)
@@ -662,6 +815,7 @@ class GameServer:
                     "t": "gold_spawn",
                     "node": {"id": node["id"], "kind": node["kind"], "tier": node["tier"],
                              "name": node["name"], "capacity": node["capacity"],
+                             "zone": node.get("zone", "main"), "huge": bool(node.get("huge")),
                              "amount": node["amount"], "x": node["x"], "z": node["z"],
                              "rot": node["rot"]},
                 })
@@ -679,6 +833,11 @@ class GameServer:
                     "id": p["id"], "name": p["name"], "gold": int(p["gold"]),
                     "x": round(p["x"], 3), "y": round(p["y"], 3), "z": round(p["z"], 3),
                     "yaw": round(p["yaw"], 1), "color": int(p["color"]), "moving": bool(p["moving"]),
+                    "pet_slot_bonus": int(p.get("pet_slot_bonus", 0) or 0),
+                    "pet_slots": self._player_limit(p),
+                    "has_skateboard": bool(p.get("has_skateboard", False)),
+                    "skate": bool(p.get("skate_equipped", False)),
+                    "achievements": list(p.get("achievements") or []),
                     "equipped": list(p["equipped"]), "target": p.get("target"),
                     "pets": [{"uid": pet["uid"], "name": pet["name"], "rarity": pet["rarity"],
                               "model": pet.get("model") or economy.pet_def(pet.get("pet_id", "")).get("model", "cat"),
@@ -691,6 +850,8 @@ class GameServer:
                     gold.append({
                         "id": node["id"], "kind": node["kind"], "tier": int(node["tier"]),
                         "name": node["name"], "capacity": int(node["capacity"]),
+                        "zone": node.get("zone", "main"), "huge": bool(node.get("huge")),
+                        "scale_factor": float(node.get("scale_factor") or 1.0),
                         "amount": int(node["amount"]), "x": round(float(node["x"]), 2),
                         "z": round(float(node["z"]), 2), "rot": float(node.get("rot", 0.0)),
                     })
@@ -700,7 +861,9 @@ class GameServer:
                 "t": "snapshot", "seq": self._seq, "time": round(now, 3),
                 "world": {"id": self.world_id, "name": self.world_name, "players": len(players),
                           "max_players": MAX_PLAYERS, "gate_unlocked": bool(self.gate_unlocked),
-                          "gate_cost": layout.GATE_COST},
+                          "gate_cost": layout.GATE_COST,
+                          "ice_gate_unlocked": bool(self.ice_gate_unlocked),
+                          "ice_gate_cost": layout.ICE_GATE_COST},
                 "players": players, "gold": gold,
                 "respawn_count": len(pending_times),
                 "next_respawn_in": round(min(pending_times), 1) if pending_times else None,
@@ -722,7 +885,10 @@ class GameServer:
         with self.lock:
             runtime = [dict(p) for p in self._players.values()]
             gold = self._gold_records()
-        ok = self.store.save_runtime(self.world_id, runtime, gold, extra={"gate_unlocked": bool(self.gate_unlocked)})
+        ok = self.store.save_runtime(self.world_id, runtime, gold, extra={
+            "gate_unlocked": bool(self.gate_unlocked),
+            "ice_gate_unlocked": bool(self.ice_gate_unlocked),
+        })
         if ok:
             self._dirty = False
             self._last_autosave = time.time()
