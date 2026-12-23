@@ -400,17 +400,27 @@ class PlaySession:
     def _near_station(self) -> bool:
         return layout.nearest_egg_crate(self.pos[0], self.pos[2]) is not None
 
-    def _gate_unlocked(self) -> bool:
+    def _gate_flags(self) -> tuple[bool, bool, bool]:
+        """Kendi kapı durumlarım (orman, buz, dijital) — kapılar oyuncu başına açılır."""
+        me = self._me()
+        if me is not None and "gate_unlocked" in me:
+            return (bool(me.get("gate_unlocked", False)),
+                    bool(me.get("ice_gate_unlocked", False)),
+                    bool(me.get("digital_gate_unlocked", False)))
+        # Eski sunucu yedeği: dünya-geneli bayrak (yalnızca me verisi yoksa)
         world = (self.snapshot or {}).get("world") or {}
-        return bool(world.get("gate_unlocked", False))
+        return (bool(world.get("gate_unlocked", False)),
+                bool(world.get("ice_gate_unlocked", False)),
+                bool(world.get("digital_gate_unlocked", False)))
+
+    def _gate_unlocked(self) -> bool:
+        return self._gate_flags()[0]
 
     def _ice_gate_unlocked(self) -> bool:
-        world = (self.snapshot or {}).get("world") or {}
-        return bool(world.get("ice_gate_unlocked", False))
+        return self._gate_flags()[1]
 
     def _digital_gate_unlocked(self) -> bool:
-        world = (self.snapshot or {}).get("world") or {}
-        return bool(world.get("digital_gate_unlocked", False))
+        return self._gate_flags()[2]
 
     def _slot_limit(self, player=None) -> int:
         p = player if player is not None else self._me()
