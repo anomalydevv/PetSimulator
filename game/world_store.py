@@ -238,13 +238,22 @@ class WorldStore:
                 rec["name"] = name
                 gold = max(0, int(rec.get("gold", 0) or 0))
                 pets = [p for p in (rec.get("pets") or []) if isinstance(p, dict)]
-                equipped = [str(u) for u in (rec.get("equipped") or [])][:MAX_EQUIPPED]
+                try:
+                    pet_slot_bonus = max(0, int(rec.get("pet_slot_bonus", 0) or 0))
+                except (TypeError, ValueError):
+                    pet_slot_bonus = 0
+                equipped = [str(u) for u in (rec.get("equipped") or [])][:MAX_EQUIPPED + pet_slot_bonus]
                 valid = {str(p.get("uid")) for p in pets}
                 equipped = [u for u in equipped if u in valid]
                 next_pet_id = max(1, int(rec.get("next_pet_id", len(pets) + 1) or 1))
                 color = abs(int(rec.get("color", len(players) % 4))) % 4
+                achievements = [str(a) for a in (rec.get("achievements") or []) if isinstance(a, str)]
+                has_skateboard = bool(rec.get("has_skateboard", False))
+                skate_equipped = bool(rec.get("skate_equipped", False)) and has_skateboard
                 rec.update({"gold": gold, "pets": pets, "equipped": equipped,
-                            "next_pet_id": next_pet_id, "color": color})
+                            "next_pet_id": next_pet_id, "color": color,
+                            "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
+                            "has_skateboard": has_skateboard, "skate_equipped": skate_equipped})
             else:
                 name = sanitize_name(requested_name, "Oyuncu", 16)
                 if name == "Oyuncu":
@@ -254,9 +263,15 @@ class WorldStore:
                 equipped = []
                 next_pet_id = 1
                 color = len(players) % 4
+                pet_slot_bonus = 0
+                achievements = []
+                has_skateboard = False
+                skate_equipped = False
                 rec = {
                     "name": name, "gold": gold, "pets": pets, "equipped": equipped,
                     "next_pet_id": next_pet_id, "color": color,
+                    "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
+                    "has_skateboard": has_skateboard, "skate_equipped": skate_equipped,
                     "first_seen": now_ts(), "last_seen": now_ts(),
                 }
                 players[ip] = rec
@@ -267,6 +282,8 @@ class WorldStore:
         return {
             "name": name, "returning": returning, "gold": gold, "pets": [dict(p) for p in pets],
             "equipped": list(equipped), "next_pet_id": next_pet_id, "color": color,
+            "pet_slot_bonus": int(pet_slot_bonus), "achievements": list(achievements),
+            "has_skateboard": bool(has_skateboard), "skate_equipped": bool(skate_equipped),
             "total_players": len(players), "world_name": world.get("name", "Dünya"),
         }
 
@@ -282,13 +299,29 @@ class WorldStore:
             for p in runtime_players:
                 ip = str(p.get("ip", "0.0.0.0"))
                 prev = players.get(ip, {}) if isinstance(players.get(ip), dict) else {}
+
+                def _int_or(key, fallback):
+                    try:
+                        return int(p.get(key, fallback))
+                    except (TypeError, ValueError):
+                        return int(fallback)
+
+                pet_slot_bonus = max(0, _int_or("pet_slot_bonus", prev.get("pet_slot_bonus", 0) or 0))
+                achievements = [str(a) for a in (p.get("achievements") or prev.get("achievements") or [])
+                                if isinstance(a, str)]
+                has_skateboard = bool(p.get("has_skateboard", prev.get("has_skateboard", False)))
+                skate_equipped = bool(p.get("skate_equipped", prev.get("skate_equipped", False))) and has_skateboard
                 players[ip] = {
                     "name": sanitize_name(p.get("name"), "Oyuncu", 16),
                     "gold": max(0, int(p.get("gold", 0))),
                     "pets": [dict(pet) for pet in (p.get("pets") or [])],
-                    "equipped": [str(u) for u in (p.get("equipped") or [])][:MAX_EQUIPPED],
+                    "equipped": [str(u) for u in (p.get("equipped") or [])][:MAX_EQUIPPED + pet_slot_bonus],
                     "next_pet_id": max(1, int(p.get("next_pet_id", 1))),
                     "color": abs(int(p.get("color", 0))) % 4,
+                    "pet_slot_bonus": pet_slot_bonus,
+                    "achievements": achievements,
+                    "has_skateboard": has_skateboard,
+                    "skate_equipped": skate_equipped,
                     "first_seen": prev.get("first_seen", now_ts()),
                     "last_seen": now_ts(),
                 }
