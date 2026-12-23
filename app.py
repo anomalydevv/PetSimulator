@@ -706,7 +706,9 @@ class App:
                                  "açılır; ormanda daha çok altın, dev sandık ve Yağmur Ormanı Kasası vardır. Ormanın kuzeyindeki "
                                  "buz geçidi 750K altınla açılır; boyları büyümeyen altınların değeri her dünyada artar. "
                                  "Buz dünyasının tam ortasındaki dev yığını bitiren başarım kazanır; buzda kaykay tüccarından "
-                                 "250K'ya kaykay alıp takarak hızlıca kayabilirsin (uçuş yok)."),
+                                 "250K'ya kaykay alıp takarak hızlıca kayabilirsin (uçuş yok). Buzun kuzeyindeki dijital geçit 2.5M altınla açılır; "
+                                 "mavi-siyah Dijital Dünya'da 1/0 desenleri, ortada dev sandık ve 500K'lık Dijital Yumurta vardır "
+                                 "(Python nadir, Discord efsanevi, DDOS mythic çıkar)."),
             ("LAN'DA ÇOK OYUNCULU", "Bir oyuncu dünyayı 'Gir (Host)' ile açar. Diğerleri aynı ağdaysa 'LAN Dünyaları' listesinde "
                                     "görür; görünmezse host ekranındaki IP ve portu 'Doğrudan IP ile Katıl' alanına yazar. "
                                     "Aynı IP ile dönen oyuncuya dünyada kayıtlı ismi verilir; altınları ve petleri korunur."),
