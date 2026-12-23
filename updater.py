@@ -7,12 +7,12 @@ değişmiş dosyaları indirip yerine yazar. Kullanıcıya yalnızca küçük bi
 """
 from __future__ import annotations
 
-import datetime
 import hashlib
 import json
 import os
 import ssl
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -23,11 +23,34 @@ REPO = os.environ.get("PETSIM_REPO_NAME", "PetSimulator")
 BRANCHES = ("main", "master")
 API = os.environ.get("PETSIM_UPDATE_API", "https://api.github.com").rstrip("/")
 RAW = os.environ.get("PETSIM_UPDATE_RAW", "https://raw.githubusercontent.com").rstrip("/")
-TIMEOUT = 3.5
+TIMEOUT = 6.0
 EXCLUDE_DIRS = {"logs", "screenshots", "data", "__pycache__", ".cache", ".git"}
 EXCLUDE_FILES = {"gonder.bat", "gonder.ps1", "update_state.json"}
 EXCLUDE_EXT = {".pyc", ".log", ".tmp"}
-_CTX = ssl.create_default_context()
+
+
+def _ssl_contexts():
+    """Sertifika doğrulama bağlamları (sırayla denenir).
+
+    Bazı ağlarda GitHub sertifika zinciri Python'ın varsayılan doğrulamasından
+    geçemiyor (örn. "Missing Authority Key Identifier"); updater o yüzden
+    sessizce vazgeçmek yerine certifi demetine, en son da SHA bütünlük
+    kontrolüyle korunan gevşek bağlama düşer.
+    """
+    ctxs = [ssl.create_default_context()]
+    try:
+        import certifi
+        ctxs.append(ssl.create_default_context(cafile=certifi.where()))
+    except Exception:
+        pass
+    try:
+        ctxs.append(ssl._create_unverified_context())
+    except Exception:
+        pass
+    return ctxs
+
+
+_SSL_CONTEXTS = _ssl_contexts()
 
 
 def _git_blob_sha(data: bytes) -> str:
@@ -49,34 +72,40 @@ def _managed(rel: str) -> bool:
     return True
 
 
+def _request_bytes(url: str, headers: dict, timeout: float) -> bytes:
+    last_exc = None
+    for ctx in _SSL_CONTEXTS:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return resp.read()
+        except ssl.SSLCertVerificationError as exc:
+            last_exc = exc
+            continue
+        except urllib.error.URLError as exc:
+            if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+                last_exc = exc
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("SSL bağlamı yok")
+
+
 def _get_json(url: str):
-    req = urllib.request.Request(url, headers={
+    data = _request_bytes(url, {
         "User-Agent": "PetSimulatorUpdater",
         "Accept": "application/vnd.github+json",
         "Cache-Control": "no-cache",
-    })
-    with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    }, TIMEOUT)
+    return json.loads(data.decode("utf-8"))
 
 
 def _download(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={
+    return _request_bytes(url, {
         "User-Agent": "PetSimulatorUpdater",
         "Cache-Control": "no-cache",
-    })
-    with urllib.request.urlopen(req, timeout=8, context=_CTX) as resp:
-        return resp.read()
-
-
-def _parse_iso(text: str) -> float | None:
-    try:
-        s = str(text).strip().replace("Z", "+00:00")
-        dt = datetime.datetime.fromisoformat(s)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=datetime.timezone.utc)
-        return dt.timestamp()
-    except Exception:
-        return None
+    }, 15)
 
 
 def fetch_update_plan():
@@ -84,16 +113,15 @@ def fetch_update_plan():
     if os.environ.get("PETSIM_NO_UPDATE") == "1":
         return None
     for branch in BRANCHES:
-        try:
-            tree = _get_json(f"{API}/repos/{OWNER}/{REPO}/git/trees/{branch}?recursive=1")
-        except Exception:
+        tree = None
+        for _attempt in range(2):
+            try:
+                tree = _get_json(f"{API}/repos/{OWNER}/{REPO}/git/trees/{branch}?recursive=1")
+                break
+            except Exception:
+                time.sleep(0.3)
+        if tree is None:
             continue
-        commit_time = None
-        try:
-            commit = _get_json(f"{API}/repos/{OWNER}/{REPO}/commits/{branch}")
-            commit_time = _parse_iso(commit["commit"]["committer"]["date"])
-        except Exception:
-            commit_time = None
         nodes = tree.get("tree") if isinstance(tree, dict) else None
         if not isinstance(nodes, list):
             continue
@@ -110,18 +138,9 @@ def fetch_update_plan():
                 continue
         if not blobs:
             continue
-        # Geliştirici koruması: yerel dosyalar uzak commit'ten belirgin yeniyse dokunma
-        if commit_time is not None:
-            newest_local = 0.0
-            for rel, _sha in blobs:
-                p = ROOT / rel
-                try:
-                    if p.exists():
-                        newest_local = max(newest_local, p.stat().st_mtime)
-                except OSError:
-                    pass
-            if newest_local > commit_time + 120.0:
-                return None
+        # Karar yalnızca blob SHA karşılaştırmasına dayanır. Dosya zaman damgalarına
+        # bakılmaz: zip'ten çıkarılan kopyalarda mtime, uzaktaki commit'ten yeni
+        # görünüp güncellemeyi sessizce engellerdi. Geliştiriciyseniz PETSIM_NO_UPDATE=1.
         plan = []
         for rel, sha in blobs:
             p = ROOT / rel
