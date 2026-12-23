@@ -5,6 +5,9 @@ Harita dört kaya duvarla çevrilidir. Güney duvarına yaslı kare konferans
 salonu lobisinde 4 halı yol sonunda 4 yumurta kasası vardır. Doğu duvarındaki
 kilitli geçit 150K altınla açılınca fiziksel olarak yürüyerek geçilen Yağmur
 Ormanı bölgesine ulaşılır; orada daha fazla altın ve Yağmur Ormanı Kasası vardır.
+Ormanın kuzeyindeki ikinci geçit 750K altınla açılır ve Buz Dünyası'na ulaşılır;
+orada 3 buz kasası, kaykay tüccarı ve tam ortada dev bir para yığını bulunur.
+Yeni dünyalar bu zincire eklenir: ana dünya -> orman -> buz (geçitler sırayla açılır).
 """
 from __future__ import annotations
 
@@ -63,12 +66,46 @@ GATE_CORRIDOR_HALF = 1.85
 GATE_COST = 150_000
 GATE_REACH = 5.2
 
+# Buz dünyası bölgesi (ormanın kuzeyinde, fiziksel olarak yürünen alan)
+ICE_MIN_X = FOREST_MIN_X
+ICE_MAX_X = FOREST_MAX_X
+ICE_MIN_Z = -54.0
+ICE_MAX_Z = -16.2
+ICE_CENTER_X = (ICE_MIN_X + ICE_MAX_X) / 2.0
+ICE_CENTER_Z = (ICE_MIN_Z + ICE_MAX_Z) / 2.0
+ICE_CRATE_XS = (66.0, 78.1, 90.2)
+ICE_CRATE_Z = -21.0
+ICE_CRATE_IDS = ("ice", "snow", "frost")
+ICE_CRATE_RADIUS = 1.25
+CENTER_NODE_ID = "i999"
+CENTER_RESPAWN_SECONDS = 30.0
+
+# Orman kuzeyindeki buz geçidi (750K)
+ICE_GATE_X = ICE_CENTER_X
+ICE_GATE_Z = -15.1
+ICE_GATE_HALF = 2.35
+ICE_GATE_CORRIDOR_HALF = 1.85
+ICE_GATE_COST = 750_000
+ICE_GATE_REACH = 5.2
+
+# Tüccarlar: ormanda pet yuvası tüccarı, buzda kaykay tüccarı
+SLOT_MERCHANT_X = 64.0
+SLOT_MERCHANT_Z = 20.0
+SLOT_MERCHANT_RADIUS = 1.45
+SKATE_MERCHANT_X = 90.2
+SKATE_MERCHANT_Z = -28.0
+SKATE_MERCHANT_RADIUS = 1.45
+MERCHANT_REACH = 3.8
+
 CRATE_POSITIONS = {
     "standart": (EGG_STAND_XS[0], EGG_STAND_Z),
     "kraliyet": (EGG_STAND_XS[1], EGG_STAND_Z),
     "forest": (EGG_STAND_XS[2], EGG_STAND_Z),
     "desert": (EGG_STAND_XS[3], EGG_STAND_Z),
     "rainforest": (RAINFOREST_CRATE_X, RAINFOREST_CRATE_Z),
+    "ice": (ICE_CRATE_XS[0], ICE_CRATE_Z),
+    "snow": (ICE_CRATE_XS[1], ICE_CRATE_Z),
+    "frost": (ICE_CRATE_XS[2], ICE_CRATE_Z),
 }
 CRATE_RADII = {
     "standart": EGG_STAND_RADII[0],
@@ -76,6 +113,9 @@ CRATE_RADII = {
     "forest": EGG_STAND_RADII[2],
     "desert": EGG_STAND_RADII[3],
     "rainforest": RAINFOREST_CRATE_RADIUS,
+    "ice": ICE_CRATE_RADIUS,
+    "snow": ICE_CRATE_RADIUS,
+    "frost": ICE_CRATE_RADIUS,
 }
 
 # --------------------------------------------------------------------------- altın seviyeleri
@@ -92,10 +132,19 @@ GOLD_COUNTS = {
     "barrel": {0: 2, 1: 2, 2: 1},
 }
 FOREST_GOLD_COUNTS = {
-    "pile": {3: 5, 4: 5},
+    "pile": {3: 2, 4: 2},
+    "chest": {0: 2, 1: 3, 2: 4},
+    "barrel": {2: 2},
+}
+ICE_GOLD_COUNTS = {
+    "pile": {2: 3, 3: 4, 4: 3},
     "chest": {1: 2, 2: 3},
     "barrel": {2: 3},
 }
+# Her yeni dünyada altınların boyu büyümez; yalnızca Value (kapasitesi) artar.
+ZONE_VALUE_MULT = {"main": 1, "forest": 4, "ice": 12}
+HUGE_CHEST_VALUE_FACTOR = 3
+CENTER_PILE_VALUE_FACTOR = 20
 GOLD_TOTAL = sum(sum(v.values()) for v in GOLD_COUNTS.values())
 
 
@@ -134,6 +183,16 @@ def inside_forest(x: float, z: float, margin: float = 0.0) -> bool:
             and FOREST_MIN_Z - margin <= z <= FOREST_MAX_Z + margin)
 
 
+def inside_ice(x: float, z: float, margin: float = 0.0) -> bool:
+    return (ICE_MIN_X - margin <= x <= ICE_MAX_X + margin
+            and ICE_MIN_Z - margin <= z <= ICE_MAX_Z + margin)
+
+
+def in_ice_corridor(x: float, z: float, margin: float = 0.0) -> bool:
+    return (abs(x - ICE_GATE_X) <= ICE_GATE_CORRIDOR_HALF + margin
+            and ICE_MAX_Z - margin <= z <= FOREST_MIN_Z + margin)
+
+
 def ground_height(x: float, z: float) -> float:
     dx = x - LOBBY_X
     dz = z - LOBBY_Z
@@ -156,10 +215,12 @@ def _push_out_of_circle(x, z, cx, cz, radius):
 
 
 def resolve_obstacles(x: float, z: float) -> tuple[float, float]:
-    """Yumurta kasalarının içinden geçmeyi engeller (salon + orman kasası)."""
+    """Yumurta kasalarının ve tüccar tezgâhlarının içinden geçmeyi engeller."""
     for cid, (sx, sz) in CRATE_POSITIONS.items():
         radius = CRATE_RADII.get(cid, EGG_STAND_BLOCK_RADIUS)
         x, z = _push_out_of_circle(x, z, sx, sz, radius)
+    x, z = _push_out_of_circle(x, z, SLOT_MERCHANT_X, SLOT_MERCHANT_Z, SLOT_MERCHANT_RADIUS)
+    x, z = _push_out_of_circle(x, z, SKATE_MERCHANT_X, SKATE_MERCHANT_Z, SKATE_MERCHANT_RADIUS)
     return x, z
 
 
@@ -168,16 +229,20 @@ def _clamp_rect(x, z, rect):
     return min(max(x, x0), x1), min(max(z, z0), z1)
 
 
-def _allowed_regions(gate_unlocked: bool) -> list[tuple[float, float, float, float]]:
+def _allowed_regions(gate_unlocked: bool, ice_gate_unlocked: bool = False) -> list[tuple[float, float, float, float]]:
     regs = [(-HALF_X, HALF_X, MIN_Z, MAX_Z)]
     if gate_unlocked:
         regs.append((HALF_X - 0.15, FOREST_MIN_X + 0.4, GATE_Z - GATE_CORRIDOR_HALF, GATE_Z + GATE_CORRIDOR_HALF))
         regs.append((FOREST_MIN_X, FOREST_MAX_X, FOREST_MIN_Z, FOREST_MAX_Z))
+        if ice_gate_unlocked:
+            regs.append((ICE_GATE_X - ICE_GATE_CORRIDOR_HALF, ICE_GATE_X + ICE_GATE_CORRIDOR_HALF,
+                         ICE_MAX_Z - 0.4, FOREST_MIN_Z + 0.4))
+            regs.append((ICE_MIN_X, ICE_MAX_X, ICE_MIN_Z, ICE_MAX_Z))
     return regs
 
 
-def _resolve_bounds(x: float, z: float, gate_unlocked: bool) -> tuple[float, float]:
-    regs = _allowed_regions(gate_unlocked)
+def _resolve_bounds(x: float, z: float, gate_unlocked: bool, ice_gate_unlocked: bool = False) -> tuple[float, float]:
+    regs = _allowed_regions(gate_unlocked, ice_gate_unlocked)
     for x0, x1, z0, z1 in regs:
         if x0 <= x <= x1 and z0 <= z <= z1:
             return x, z
@@ -192,15 +257,28 @@ def _resolve_bounds(x: float, z: float, gate_unlocked: bool) -> tuple[float, flo
     return best
 
 
-def resolve_player_position(x: float, z: float, gate_unlocked: bool = False) -> tuple[float, float]:
-    x, z = _resolve_bounds(float(x), float(z), gate_unlocked)
+def resolve_player_position(x: float, z: float, gate_unlocked: bool = False,
+                            ice_gate_unlocked: bool = False) -> tuple[float, float]:
+    x, z = _resolve_bounds(float(x), float(z), gate_unlocked, ice_gate_unlocked)
     x, z = resolve_obstacles(x, z)
-    x, z = _resolve_bounds(x, z, gate_unlocked)
+    x, z = _resolve_bounds(x, z, gate_unlocked, ice_gate_unlocked)
     return x, z
 
 
 def near_gate(x: float, z: float) -> bool:
     return math.hypot(x - GATE_X, z - GATE_Z) <= GATE_REACH
+
+
+def near_ice_gate(x: float, z: float) -> bool:
+    return math.hypot(x - ICE_GATE_X, z - ICE_GATE_Z) <= ICE_GATE_REACH
+
+
+def near_slot_merchant(x: float, z: float, radius: float = MERCHANT_REACH) -> bool:
+    return math.hypot(x - SLOT_MERCHANT_X, z - SLOT_MERCHANT_Z) <= radius
+
+
+def near_skate_merchant(x: float, z: float, radius: float = MERCHANT_REACH) -> bool:
+    return math.hypot(x - SKATE_MERCHANT_X, z - SKATE_MERCHANT_Z) <= radius
 
 
 def near_egg_station(x: float, z: float, radius: float = EGG_INTERACT_RADIUS) -> bool:
@@ -237,8 +315,20 @@ def gold_tier_count(kind: str) -> int:
     return {"pile": len(PILE_CAPS), "chest": len(CHEST_CAPS), "barrel": len(BARREL_CAPS)}[kind]
 
 
+def _zone_capacity(zone: str, kind: str, tier: int, factor: int = 1) -> int:
+    cap = gold_capacity(kind, tier) * ZONE_VALUE_MULT.get(zone, 1) * int(factor)
+    if zone == "main":
+        cap = min(GOLD_CAP, cap)
+    return int(cap)
+
+
 def build_gold_specs() -> list[dict]:
-    """Tüm altın yuvalarını (konumsuz) döndürür: ana harita + orman bölgesi."""
+    """Tüm altın yuvalarını (konumsuz) döndürür: ana harita + orman + buz dünyası.
+
+    Aynı kademe her dünyada aynı boyda görünür; yalnızca kapasite (Value) zon
+    çarpanıyla artar. Ormandaki en büyük yığın kocaman bir sandıktır; buz
+    dünyasının tam ortasında sabit, dev bir merkez yığını bulunur.
+    """
     specs = []
     idx = 0
     for kind in ("pile", "chest", "barrel"):
@@ -246,10 +336,10 @@ def build_gold_specs() -> list[dict]:
         for tier in sorted(counts):
             for _ in range(counts[tier]):
                 idx += 1
-                cap = min(GOLD_CAP, gold_capacity(kind, tier))
                 specs.append({
                     "id": f"g{idx:03d}", "kind": kind, "tier": int(tier),
-                    "name": gold_name(kind, tier), "capacity": int(cap), "zone": "main",
+                    "name": gold_name(kind, tier), "capacity": _zone_capacity("main", kind, tier),
+                    "zone": "main",
                 })
     fidx = 0
     for kind in ("pile", "chest", "barrel"):
@@ -257,11 +347,40 @@ def build_gold_specs() -> list[dict]:
         for tier in sorted(counts):
             for _ in range(counts[tier]):
                 fidx += 1
-                cap = min(GOLD_CAP, gold_capacity(kind, tier))
                 specs.append({
                     "id": f"f{fidx:03d}", "kind": kind, "tier": int(tier),
-                    "name": gold_name(kind, tier), "capacity": int(cap), "zone": "forest",
+                    "name": gold_name(kind, tier), "capacity": _zone_capacity("forest", kind, tier),
+                    "zone": "forest",
                 })
+    # Ormanın en büyük yığını: kocaman altın sandığı (son kademe-2 sandık)
+    forest_chests = [s for s in specs if s["zone"] == "forest" and s["kind"] == "chest" and s["tier"] == 2]
+    if forest_chests:
+        huge = forest_chests[-1]
+        huge.update({
+            "name": "Dev Altın Sandığı", "huge": True,
+            "capacity": _zone_capacity("forest", "chest", 2, HUGE_CHEST_VALUE_FACTOR),
+            "value_factor": HUGE_CHEST_VALUE_FACTOR, "scale_factor": 1.9,
+        })
+    iidx = 0
+    for kind in ("pile", "chest", "barrel"):
+        counts = ICE_GOLD_COUNTS[kind]
+        for tier in sorted(counts):
+            for _ in range(counts[tier]):
+                iidx += 1
+                specs.append({
+                    "id": f"i{iidx:03d}", "kind": kind, "tier": int(tier),
+                    "name": gold_name(kind, tier), "capacity": _zone_capacity("ice", kind, tier),
+                    "zone": "ice",
+                })
+    # Buz dünyasının tam ortasındaki sabit dev yığın (bitirmek zor; başarımı var)
+    specs.append({
+        "id": CENTER_NODE_ID, "kind": "pile", "tier": 4,
+        "name": "Buz Dünyası Merkez Yığını",
+        "capacity": _zone_capacity("ice", "pile", 4, CENTER_PILE_VALUE_FACTOR),
+        "zone": "ice", "huge": True, "fixed": True,
+        "value_factor": CENTER_PILE_VALUE_FACTOR, "scale_factor": 2.4,
+        "fixed_x": ICE_CENTER_X, "fixed_z": ICE_CENTER_Z,
+    })
     return specs
 
 
@@ -278,13 +397,36 @@ def _forest_clearance_ok(x: float, z: float) -> bool:
         return False
     if math.hypot(x - RAINFOREST_CRATE_X, z - RAINFOREST_CRATE_Z) < 8.5:
         return False
+    if math.hypot(x - SLOT_MERCHANT_X, z - SLOT_MERCHANT_Z) < 6.0:
+        return False
     if x < 66.0 and abs(z - GATE_Z) < 5.5:  # geçit girişi açık kalsın
+        return False
+    if abs(x - ICE_GATE_X) < 5.5 and z < ICE_GATE_Z + 4.0:  # buz geçidi yolu açık kalsın
+        return False
+    return True
+
+
+def _ice_clearance_ok(x: float, z: float) -> bool:
+    if not (ICE_MIN_X + 2.6 <= x <= ICE_MAX_X - 2.6 and ICE_MIN_Z + 2.6 <= z <= ICE_MAX_Z - 2.6):
+        return False
+    for cx, _cz in ((sx, ICE_CRATE_Z) for sx in ICE_CRATE_XS):
+        if math.hypot(x - cx, z - ICE_CRATE_Z) < 7.0:
+            return False
+    if math.hypot(x - SKATE_MERCHANT_X, z - SKATE_MERCHANT_Z) < 6.0:
+        return False
+    if math.hypot(x - ICE_CENTER_X, z - ICE_CENTER_Z) < 8.0:  # merkez yığını çevresi açık
+        return False
+    if abs(x - ICE_GATE_X) < 5.0 and z > ICE_MAX_Z - 7.0:  # giriş yolu açık kalsın
         return False
     return True
 
 
 def _zone_clearance_ok(zone: str, x: float, z: float) -> bool:
-    return _forest_clearance_ok(x, z) if zone == "forest" else _lobby_clearance_ok(x, z)
+    if zone == "forest":
+        return _forest_clearance_ok(x, z)
+    if zone == "ice":
+        return _ice_clearance_ok(x, z)
+    return _lobby_clearance_ok(x, z)
 
 
 def pick_gold_position(rng: random.Random, occupied: list[tuple[float, float]],
@@ -294,6 +436,10 @@ def pick_gold_position(rng: random.Random, occupied: list[tuple[float, float]],
         x_lo, x_hi = FOREST_MIN_X + 4.0, FOREST_MAX_X - 4.0
         z_lo, z_hi = FOREST_MIN_Z + 4.0, FOREST_MAX_Z - 4.0
         ok_fn = _forest_clearance_ok
+    elif zone == "ice":
+        x_lo, x_hi = ICE_MIN_X + 4.0, ICE_MAX_X - 4.0
+        z_lo, z_hi = ICE_MIN_Z + 4.0, ICE_MAX_Z - 4.0
+        ok_fn = _ice_clearance_ok
     else:
         x_lo, x_hi = -48.0, 48.0
         z_lo, z_hi = -50.0, 47.0
@@ -313,7 +459,11 @@ def pick_gold_position(rng: random.Random, occupied: list[tuple[float, float]],
         x, z = rng.uniform(x_lo, x_hi), rng.uniform(z_lo, z_hi)
         if ok_fn(x, z):
             return round(x, 2), round(z, 2)
-    return (72.0, -4.0) if zone == "forest" else (0.0, -20.0)
+    if zone == "forest":
+        return (72.0, -4.0)
+    if zone == "ice":
+        return (ICE_CENTER_X - 14.0, ICE_CENTER_Z)
+    return (0.0, -20.0)
 
 
 def make_initial_gold(seed: int) -> list[dict]:
@@ -323,7 +473,10 @@ def make_initial_gold(seed: int) -> list[dict]:
     out = []
     for spec in build_gold_specs():
         zone = str(spec.get("zone", "main"))
-        x, z = pick_gold_position(rng, occupied, zone=zone)
+        if spec.get("fixed"):
+            x, z = float(spec["fixed_x"]), float(spec["fixed_z"])
+        else:
+            x, z = pick_gold_position(rng, occupied, zone=zone)
         occupied.append((x, z))
         node = dict(spec)
         node.update({
@@ -361,10 +514,12 @@ def normalize_saved_gold(saved: object, seed: int) -> list[dict]:
             amount, x, z, rot = fallback["amount"], fallback["x"], fallback["z"], fallback["rot"]
         cap = int(spec["capacity"])
         amount = max(0, min(cap, amount))
-        # Eski kayıtlarda orman düğümleri yoksa/konum geçersizse temel konumu kullan
-        if zone == "forest" and ("x" not in old or "z" not in old):
+        # Eski kayıtlarda orman/buz düğümleri yoksa/konum geçersizse temel konumu kullan
+        if zone in ("forest", "ice") and ("x" not in old or "z" not in old):
             x, z = fallback["x"], fallback["z"]
-        if not _zone_clearance_ok(zone, x, z):
+        if spec.get("fixed"):
+            x, z = float(spec["fixed_x"]), float(spec["fixed_z"])
+        elif not _zone_clearance_ok(zone, x, z):
             x, z = fallback["x"], fallback["z"]
         node = dict(spec)
         node.update({"amount": amount, "x": x, "z": z, "rot": rot})
