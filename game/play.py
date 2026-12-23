@@ -203,6 +203,9 @@ class PlaySession:
 
         self.pause_open = False
         self.leaderboard_open = False
+        self.trade = None
+        self.trade_incoming = None
+        self.trade_scroll = 0.0
         self.egg_panel_open = False
         self.egg_result = None
         self.egg_anim = 0.0
@@ -283,6 +286,26 @@ class PlaySession:
                     self._toast(ev.get("text", "Pet değiştirilemedi."), "warn", 3.0)
                 elif ev.get("action") == "sell":
                     self._toast(ev.get("text", "Pet satıldı."), "info", 2.8)
+                elif ev.get("action") == "equip_strongest":
+                    self._toast(ev.get("text", "En güçlü petler takıldı."), "ok", 3.6)
+            elif kind == "trade_requested":
+                if self.trade is None and self.trade_incoming is None:
+                    self.trade_incoming = ev
+            elif kind == "trade_update":
+                if self.trade is None:
+                    self.trade_scroll = 0.0
+                self.trade = ev
+                self.trade_incoming = None
+            elif kind == "trade_done":
+                self._toast(ev.get("text", "Takas tamamlandı."), "ok", 5.0)
+                self.trade = None
+                self.trade_incoming = None
+            elif kind == "trade_closed":
+                self._toast(ev.get("text", "Takas iptal edildi."), ev.get("kind") or "warn", 4.0)
+                if self.trade is None or str(ev.get("session")) == str((self.trade or {}).get("session")):
+                    self.trade = None
+                if self.trade_incoming and str(ev.get("session")) == str(self.trade_incoming.get("session")):
+                    self.trade_incoming = None
             elif kind == "gold_spawn":
                 node = ev.get("node") or {}
                 if node:
@@ -313,6 +336,8 @@ class PlaySession:
                     self.error_detail = reason
                     self.pause_open = False
                     self.leaderboard_open = False
+                    self.trade = None
+                    self.trade_incoming = None
                     self.egg_panel_open = False
                     self.egg_result = None
                     self.egg_queue = []
@@ -568,10 +593,12 @@ class PlaySession:
 
         esc = rl.is_key_pressed(rl.KEY_ESCAPE)
         e_key = rl.is_key_pressed(rl.KEY_E) and not ui.is_typing()
+        t_key = rl.is_key_pressed(rl.KEY_T) and not ui.is_typing()
         tab_key = rl.is_key_pressed(rl.KEY_TAB)
         enter = rl.is_key_pressed(rl.KEY_ENTER) or rl.is_key_pressed(rl.KEY_KP_ENTER)
         if (tab_key and not ui.is_typing() and self.egg_result is None
-                and not self.pause_open and not self.egg_panel_open):
+                and not self.pause_open and not self.egg_panel_open
+                and self.trade is None and self.trade_incoming is None):
             self.leaderboard_open = not self.leaderboard_open
             if self.leaderboard_open:
                 ui.clear_focus()
@@ -596,12 +623,32 @@ class PlaySession:
                 self.egg_panel_open = False
                 self.crate_panel = None
                 ui.clear_focus()
+        elif self.trade_incoming is not None:
+            if esc:
+                self.client.send_intent({"t": "trade_cancel", "session": self.trade_incoming.get("session")})
+                self.trade_incoming = None
+        elif self.trade is not None:
+            if esc:
+                self.client.send_intent({"t": "trade_cancel", "session": self.trade.get("session")})
+                self.trade = None
         elif self.leaderboard_open:
             if esc:
                 self.leaderboard_open = False
         else:
             if esc:
                 self.pause_open = True
+            elif t_key:
+                best_id, best_d = None, 12.0
+                for p in (self.snapshot or {}).get("players", []):
+                    if str(p.get("id")) == str(self.player_id):
+                        continue
+                    d = math.hypot(self.pos[0] - float(p.get("x", 0.0)), self.pos[2] - float(p.get("z", 0.0)))
+                    if d <= best_d:
+                        best_id, best_d = str(p.get("id")), d
+                if best_id:
+                    self.client.send_intent({"t": "trade_request", "target": best_id})
+                else:
+                    self._toast("Takas için 12m içinde oyuncu yok.", "info", 2.6)
             elif e_key:
                 near_crate = layout.nearest_egg_crate(self.pos[0], self.pos[2])
                 if near_crate is not None:
@@ -617,7 +664,8 @@ class PlaySession:
                 else:
                     self._open_egg_panel()
 
-        overlay = self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
+        overlay = (self.pause_open or self.leaderboard_open or self.trade is not None
+                   or self.trade_incoming is not None or self.egg_panel_open or self.egg_result is not None)
         if not overlay:
             self._update_movement_and_camera(dt)
         else:
@@ -699,7 +747,8 @@ class PlaySession:
     def _update_hover(self):
         self.hovered_id = None
         self.hovered_point = None
-        if (self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
+        if (self.pause_open or self.leaderboard_open or self.trade is not None or self.trade_incoming is not None
+                or self.egg_panel_open or self.egg_result is not None
                 or self.fatal_error or self.disconnected or not self.snapshot):
             return
         if any(point_in_rect(ui.UI.mx, ui.UI.my, rect) for rect in self._hud_blocks):
@@ -934,6 +983,9 @@ class PlaySession:
         if (self.leaderboard_open and self.egg_result is None and self.welcome is not None
                 and not self.fatal_error and not self.disconnected):
             self._draw_leaderboard()
+        if ((self.trade is not None or self.trade_incoming is not None) and self.welcome is not None
+                and not self.fatal_error and not self.disconnected):
+            self._draw_trade()
         if self.pause_open and self.welcome is not None and not self.fatal_error and not self.disconnected:
             self._draw_pause()
         if self.fatal_error or self.disconnected:
@@ -1332,7 +1384,8 @@ class PlaySession:
                          border=ui.c((255, 255, 255, 44 if hov else 26)), radius=13.0, line=1.2)
                 ui.pet_icon(sx + qw / 2.0, qy + 26.0, 12.0, GRAY_PET_PALETTE, "cat", alpha=110)
                 ui.text_center("boş", sx + qw / 2.0, qy + 42.0, 11.0, ui.MUTED, "body")
-        modal_open = self.pause_open or self.leaderboard_open or self.egg_panel_open or self.egg_result is not None
+        modal_open = (self.pause_open or self.leaderboard_open or self.trade is not None
+                      or self.trade_incoming is not None or self.egg_panel_open or self.egg_result is not None)
         if hover_any and not modal_open and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
             self._open_egg_panel()
             self._hud_blocks = blocks
@@ -1433,6 +1486,10 @@ class PlaySession:
         by_uid = {str(pet.get("uid")): pet for pet in pets}
         bonus_slots = int(me.get("pet_slot_bonus", 0) or 0)
         ui.text("TAKILI PETLER", px + 30.0, py + 88.0, 13.0, ui.GOLD, "bold", spacing=1.2)
+        if ui.button("equip_strongest", px + 196.0, py + 82.0, 208.0, 30.0, "En Güçlüleri Tak",
+                     variant="primary", size=13.0, radius=9.0, enabled=bool(pets)):
+            self.client.send_intent({"t": "equip_strongest"})
+            return
         ui.text_right(f"{len(equipped)}/{slot_limit} yuva dolu  ·  sonraki yuva "
                       f"{fmt_int(economy.slot_cost(bonus_slots))} (orman tüccarı)",
                       px + pw - 30.0, py + 88.0, 13.0, ui.MUTED, "body")
@@ -1888,9 +1945,193 @@ class PlaySession:
             ui.text(f"{len(pets)} pet  ·  {len(equipped)} takılı", col_pet_x, ry + 14.0, 13.5,
                     ui.CREAM_DIM, "body")
             gain = economy.click_gain(pets, equipped, self._slot_limit(p))
-            ui.text_right(f"+{gain}", col_gain_x, ry + 13.0, 16.0, ui.CREAM, "bold")
+            gain_x = col_gain_x if is_me else col_gain_x - 96.0
+            ui.text_right(f"+{gain}", gain_x, ry + 13.0, 16.0, ui.CREAM, "bold")
+            if not is_me:
+                if ui.button(f"trade_req_{p.get('id')}", col_gain_x - 88.0, ry + 9.0, 80.0, 30.0, "Takas",
+                             variant="secondary", size=12.5, radius=8.0):
+                    self.client.send_intent({"t": "trade_request", "target": str(p.get("id"))})
+                    self.leaderboard_open = False
+                    return
             ry += h + 8.0
         ui.text_center("Kapatmak için Tab tuşuna tekrar bas", 640.0, py + ph - 34.0, 12.0, ui.MUTED, "body")
+
+    # ------------------------------------------------------------- takas
+    def _draw_trade(self):
+        def _short(name, n=16):
+            name = str(name or "Pet")
+            return name[:n - 1] + "…" if len(name) > n else name
+
+        if self.trade_incoming is not None and self.trade is None:
+            ev = self.trade_incoming
+            ui.scrim(140)
+            pw, ph = 470.0, 200.0
+            px, py = 640.0 - pw / 2.0, 252.0
+            ui.panel(px, py, pw, ph, fill=ui.c((22, 26, 33, 252)), border=ui.c((255, 196, 64, 150)),
+                     radius=20.0, shadow=True, line=1.4)
+            ui.text_center("TAKAS TEKLİFİ", 640.0, py + 20.0, 25.0, ui.CREAM, "title")
+            ui.text_center(f"{ev.get('from_name', 'Oyuncu')} seninle takas yapmak istiyor.",
+                           640.0, py + 66.0, 15.5, ui.CREAM_DIM, "body")
+            ui.text_center("Pet ve altın teklifini takas penceresinde seçeceksin.",
+                           640.0, py + 94.0, 12.5, ui.MUTED, "body")
+            if ui.button("trade_accept_incoming", px + 36.0, py + ph - 68.0, 180.0, 46.0, "Kabul Et",
+                         variant="primary", size=16.5):
+                self.client.send_intent({"t": "trade_accept", "session": ev.get("session")})
+                return
+            if ui.button("trade_decline_incoming", px + pw - 216.0, py + ph - 68.0, 180.0, 46.0, "Reddet",
+                         variant="secondary", size=16.5):
+                self.client.send_intent({"t": "trade_cancel", "session": ev.get("session")})
+                self.trade_incoming = None
+                return
+            return
+
+        ev = self.trade
+        if ev is None:
+            return
+        me = self._me()
+        if me is None:
+            return
+        other_id = str(ev.get("other_id") or "")
+        other_p = next((p for p in (self.snapshot or {}).get("players", []) if str(p.get("id")) == other_id), None)
+        my_by_uid = {str(p.get("uid")): p for p in me.get("pets", [])}
+        other_by_uid = {str(p.get("uid")): p for p in (other_p.get("pets", []) if other_p else [])}
+        other_name = str(ev.get("other_name") or (other_p or {}).get("name") or "Oyuncu")
+        session = ev.get("session")
+
+        ui.scrim(120)
+        px, py, pw, ph = 236.0, 22.0, 808.0, 676.0
+        ui.panel(px, py, pw, ph, fill=ui.c((22, 26, 33, 252)), border=ui.c((255, 255, 255, 48)), radius=22.0,
+                 shadow=True, line=1.4)
+        ui.text_center("TAKAS", 640.0, py + 14.0, 27.0, ui.CREAM, "title")
+        if ev.get("phase") == "pending":
+            ui.text_center(f"{other_name} teklifini görüyor... Kapatmak için Vazgeç veya ESC.",
+                           640.0, py + 54.0, 13.0, ui.MUTED, "body")
+            ui.text_center("Karşı taraf kabul edince takas penceresi açılacak.",
+                           640.0, py + 240.0, 16.0, ui.CREAM_DIM, "body")
+            if ui.button("trade_cancel_pending", px + pw - 208.0, py + ph - 72.0, 180.0, 46.0,
+                         "Vazgeç  [ESC]", variant="secondary", size=16.0):
+                self.client.send_intent({"t": "trade_cancel", "session": session})
+                self.trade = None
+            return
+        ui.text_center(f"{other_name} ile takas  ·  kalan süre {int(ev.get('expires_in') or 0)} sn",
+                       640.0, py + 54.0, 12.5, ui.MUTED, "body")
+
+        def _offer_box(bx, by, bw, title, uids, lookup, gold_amt, ready, mine):
+            border = ui.c((255, 196, 64, 170)) if mine else ui.c((255, 255, 255, 40))
+            ui.panel(bx, by, bw, 196.0, fill=ui.c((30, 35, 45, 240)), border=border, radius=14.0, line=1.3)
+            ui.text(title, bx + 16.0, by + 10.0, 15.0, ui.CREAM, "bold")
+            ui.text_right("HAZIR" if ready else "hazır değil", bx + bw - 16.0, by + 12.0, 12.5,
+                          ui.c((110, 220, 160)) if ready else ui.MUTED, "bold")
+            ry = by + 40.0
+            if not uids:
+                ui.text("Teklif yok", bx + 16.0, ry + 8.0, 13.5, ui.MUTED, "body")
+            for uid in list(uids)[:4]:
+                pet = lookup.get(str(uid))
+                rcol = PET_SLOT_COLORS.get((pet or {}).get("rarity", "common"), (236, 190, 132))
+                rl.draw_circle(int(ui.UI.ox + (bx + 36.0) * ui.UI.s), int(ui.UI.oy + (ry + 18.0) * ui.UI.s),
+                               17.0 * ui.UI.s, ui.c((rcol[0], rcol[1], rcol[2], 40)))
+                if pet is not None:
+                    sp, _rar, pal = economy.pet_visual(pet)
+                    ui.pet_icon(bx + 36.0, ry + 19.0, 11.0, pal, sp)
+                    ui.text(_short(pet.get("name", "Pet")), bx + 62.0, ry + 4.0, 14.0, ui.CREAM, "bold")
+                    rname = economy.RARITY_LABELS.get(pet.get("rarity", "common"), "Normal")
+                    ui.text(f"{rname}  ·  +{int(pet.get('bonus', 0))} altın/tık", bx + 62.0, ry + 24.0, 11.0,
+                            ui.MUTED, "body")
+                else:
+                    ui.text(f"Pet #{uid}", bx + 62.0, ry + 8.0, 14.0, ui.CREAM_DIM, "body")
+                ry += 34.0
+            if len(uids) > 4:
+                ui.text(f"+{len(uids) - 4} pet daha", bx + 16.0, ry + 2.0, 11.5, ui.MUTED, "body")
+            ui.coin(bx + 26.0, by + 196.0 - 22.0, 10.0)
+            ui.text(f"{fmt_int(gold_amt)} altın teklif", bx + 44.0, by + 196.0 - 34.0, 14.5, ui.GOLD_BRIGHT, "bold")
+
+        box_w = (pw - 84.0) / 2.0
+        box_y = py + 84.0
+        _offer_box(px + 28.0, box_y, box_w, _short(other_name, 20), ev.get("other_offer") or [],
+                   other_by_uid, int(ev.get("other_gold") or 0), bool(ev.get("other_ready")), mine=False)
+        _offer_box(px + 56.0 + box_w, box_y, box_w, "SENİN TEKLİFİN", ev.get("my_offer") or [],
+                   my_by_uid, int(ev.get("my_gold") or 0), bool(ev.get("my_ready")), mine=True)
+        ui.text_center("Teklif değişince iki tarafın hazır durumu sıfırlanır · takılı petler takas edilemez",
+                       640.0, box_y + 204.0, 11.5, ui.MUTED, "body")
+
+        equipped_uids = {str(u) for u in me.get("equipped", [])}
+        inv = [p for p in me.get("pets", []) if str(p.get("uid")) not in equipped_uids]
+        inv.sort(key=lambda p: (-int(p.get("bonus", 0) or 0), str(p.get("name", ""))))
+        my_offer_set = {str(u) for u in (ev.get("my_offer") or [])}
+        inv_y = box_y + 232.0
+        ui.text("TAKAS'A EKLEYECEĞİN PETLER", px + 28.0, inv_y, 13.0, ui.GOLD, "bold", spacing=1.2)
+        ui.text_right(f"{len(inv)} pet  ·  en güçlüler üstte", px + pw - 28.0, inv_y, 12.0, ui.MUTED, "body")
+        area_x, area_y, area_w = px + 28.0, inv_y + 26.0, pw - 56.0
+        area_h = (py + ph - 118.0) - area_y
+        col_gap, row_gap, ich = 12.0, 8.0, 62.0
+        icw = (area_w - col_gap) / 2.0
+        rows = (len(inv) + 1) // 2
+        content_h = rows * (ich + row_gap) - row_gap if rows else 0.0
+        max_scroll = max(0.0, content_h - area_h)
+        if ui.hover(area_x, area_y, area_w, area_h):
+            wheel = ui.mouse_wheel()
+            if abs(wheel) > 0.001:
+                self.trade_scroll -= wheel * 52.0
+        self.trade_scroll = max(0.0, min(max_scroll, self.trade_scroll))
+        if not inv:
+            ui.text_center("Takas edilebilecek (takılı olmayan) petin yok.",
+                           px + pw / 2.0, area_y + 36.0, 14.0, ui.CREAM_DIM, "body")
+        else:
+            sc_x = int(ui.UI.ox + area_x * ui.UI.s)
+            sc_y = int(ui.UI.oy + area_y * ui.UI.s)
+            sc_w = max(1, int(area_w * ui.UI.s))
+            sc_h = max(1, int(area_h * ui.UI.s))
+            rl.begin_scissor_mode(sc_x, sc_y, sc_w, sc_h)
+            for idx, pet in enumerate(inv):
+                row, col = idx // 2, idx % 2
+                card_y = area_y + row * (ich + row_gap) - self.trade_scroll
+                if card_y + ich < area_y - 2.0 or card_y > area_y + area_h + 2.0:
+                    continue
+                card_x = area_x + col * (icw + col_gap)
+                uid = str(pet.get("uid"))
+                offered = uid in my_offer_set
+                rcol = PET_SLOT_COLORS.get(pet.get("rarity", "common"), (236, 190, 132))
+                ui.panel(card_x, card_y, icw, ich, fill=ui.c((34, 39, 48, 240)),
+                         border=ui.c((rcol[0], rcol[1], rcol[2], 190 if offered else 80)), radius=12.0,
+                         line=1.4 if offered else 1.1)
+                rl.draw_circle(int(ui.UI.ox + (card_x + 31.0) * ui.UI.s), int(ui.UI.oy + (card_y + 31.0) * ui.UI.s),
+                               19.0 * ui.UI.s, ui.c((rcol[0], rcol[1], rcol[2], 36)))
+                sp, _rar, pal = economy.pet_visual(pet)
+                ui.pet_icon(card_x + 31.0, card_y + 32.0, 12.0, pal, sp)
+                ui.text(_short(pet.get("name", "Pet")), card_x + 60.0, card_y + 8.0, 15.0, ui.CREAM, "bold")
+                rname = economy.RARITY_LABELS.get(pet.get("rarity", "common"), "Normal")
+                ui.text(f"{rname}  ·  +{int(pet.get('bonus', 0))} altın/tık", card_x + 60.0, card_y + 32.0, 11.0,
+                        ui.MUTED, "body")
+                if ui.button(f"trade_offer_{uid}", card_x + icw - 104.0, card_y + 14.0, 92.0, 34.0,
+                             "Çıkar" if offered else "Teklif Et",
+                             variant="secondary" if offered else "primary", size=13.0, radius=9.0):
+                    self.client.send_intent({"t": "trade_offer", "session": session,
+                                             "pet": uid, "add": not offered})
+                    rl.end_scissor_mode()
+                    return
+            rl.end_scissor_mode()
+        # Altın teklifi + hazır / vazgeç
+        gy = py + ph - 104.0
+        ui.text(f"Altın teklifin: {fmt_int(ev.get('my_gold') or 0)}", px + 28.0, gy, 13.5, ui.GOLD_BRIGHT, "bold")
+        gx = px + 28.0
+        for label, delta in (("-100K", -100000), ("-10K", -10000), ("-1K", -1000),
+                             ("+1K", 1000), ("+10K", 10000), ("+100K", 100000)):
+            if ui.button(f"trade_gold_{label}", gx, gy + 26.0, 62.0, 34.0, label,
+                         variant="secondary", size=12.5, radius=9.0):
+                self.client.send_intent({"t": "trade_gold", "session": session, "delta": delta})
+                return
+            gx += 68.0
+        if ui.button("trade_cancel_btn", px + pw - 178.0, gy + 26.0, 150.0, 36.0, "Vazgeç  [ESC]",
+                     variant="secondary", size=14.5):
+            self.client.send_intent({"t": "trade_cancel", "session": session})
+            self.trade = None
+            return
+        my_ready = bool(ev.get("my_ready"))
+        if ui.button("trade_ready_btn", px + pw - 378.0, gy + 26.0, 188.0, 36.0,
+                     "Hazır Değilim" if my_ready else "Hazırım",
+                     variant="teal" if my_ready else "primary", size=15.0):
+            self.client.send_intent({"t": "trade_ready", "session": session, "ready": not my_ready})
+            return
 
     # ------------------------------------------------------------- duraklatma
     def _draw_pause(self):
@@ -1905,7 +2146,7 @@ class PlaySession:
         ui.line(px + 28.0, py + 110.0, px + pw - 28.0, py + 110.0, ui.c((255, 255, 255, 30)), 1.0)
         rows = [("W A S D", "Hareket et (Shift: hızlı koş)"), ("Sağ Tık + Sürükle", "Kamerayı döndür"),
                 ("Fare Tekerleği", "Yakınlaş / uzaklaş"), ("Sol Tık", "Yakındaki altın yığınına vur"),
-                ("E · Tab", "Envanter / kasa / geçit · liderlik tablosu"), ("ESC", "Duraklat / devam et")]
+                ("E · Tab · T", "Envanter / liderlik tablosu / takas teklifi"), ("ESC", "Duraklat / devam et")]
         for i, (k, d) in enumerate(rows):
             yy = py + 124.0 + i * 26.0
             ui.text(k, px + 34.0, yy, 13.0, ui.GOLD, "bold")
