@@ -135,3 +135,10 @@
 - Doğrulama: sunucu testi — t anında kabul, t+0.03 reddi, t+0.06 kabul; `py_compile` temiz.
 - Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
 
+## Kapılar oyuncu başına + LAN kayıt kök düzeltmeleri (16. tur)
+- Kapılar artık dünya-geneli değil **oyuncu başına**: herkes kendi parasıyla açar (orman 150K -> buz 750K -> dijital 2.5M zinciri kişisel bayraklarla). `world_store.resolve_identity/save_runtime` kayıt başına `gate_unlocked/ice_gate_unlocked/digital_gate_unlocked`; eski dünya-geneli bayraklar miras alınmaz (herkes kendi kapısını bir kez öder). Sunucu hareketi oyuncunun kendi bayraklarıyla çözer; snapshot oyuncu başına bayraklar taşır; istemci yardımcıları kendi bayrağını okur (`game/play.py _gate_flags`). Persist extra'sından dünya bayrakları kaldırıldı, log kapı sahibi sayılarını yazıyor.
+- Profil kimliği kök düzeltmeleri (`game/world_store.py Profile`): dosyada client_id yoksa üretilen kimlik artık **dosyaya yazılıyor** (eskiden her açılışta yeni rastgele kimlik -> kayıt sıfırlanıyordu). Kopyalanmış profil tespiti: `_install` makine parmak izi (Windows MachineGuid özeti) uyuşmazsa kimlik yenilenir — klasörü kopyalanan arkadaşlar ortak kimlikle birbirinin kaydını ezemez.
+- `net/server.py`: aynı client_id ile ikinci aktif bağlantı reddedilir (aynı kaydı ezme engeli; istemciye açık hata mesajı).
+- Doğrulama: profil (eksik cid kalıcılaşması, kopya cid yenileme), oyuncu başına 3 kapı (ödeyen geçer/ödemeyen geçemez, zincir kişisel, kalıcılık), LAN soket testi (aynı IP'den iki farklı cid ile kazma + ayrılma + stop sonrası ayrı ayrı gold korunumu, yinelenen cid reddi) geçti; `py_compile` temiz.
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+
