@@ -10,6 +10,7 @@ kayıt client_id anahtarına taşınır.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -80,6 +81,25 @@ def _write_json_atomic(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def _install_fingerprint() -> str:
+    """Bu makine/kurulumun sabit izi (kopyalanmış profili ayırt etmek için)."""
+    seed = ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as k:
+            seed = str(winreg.QueryValueEx(k, "MachineGuid")[0] or "")
+    except Exception:
+        seed = ""
+    if not seed:
+        try:
+            import getpass
+            import platform
+            seed = f"{platform.node()}|{getpass.getuser()}"
+        except Exception:
+            return ""
+    return hashlib.sha256(("petsimulator-install|" + seed).encode("utf-8")).hexdigest()[:16]
+
+
 # --------------------------------------------------------------------------- profil
 class Profile:
     """Yerel oyuncu profili: görünen ad ve kalıcı istemci kimliği."""
@@ -87,7 +107,8 @@ class Profile:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else (DATA_DIR / "profile.json")
         self.lock = threading.RLock()
-        self.data = {"name": "Gezgin", "client_id": uuid.uuid4().hex, "last_ip": ""}
+        self.data = {"name": "Gezgin", "client_id": uuid.uuid4().hex, "last_ip": "",
+                     "_install": _install_fingerprint()}
         self.load()
 
     def load(self) -> None:
@@ -97,10 +118,24 @@ class Profile:
                     raw = json.loads(self.path.read_text(encoding="utf-8"))
                     if isinstance(raw, dict):
                         self.data["name"] = sanitize_name(raw.get("name", "Gezgin"), "Gezgin")
-                        cid = str(raw.get("client_id", ""))
-                        if len(cid) >= 8:
-                            self.data["client_id"] = cid
+                        cid = str(raw.get("client_id", "")).strip()
+                        fp = _install_fingerprint()
+                        saved_fp = str(raw.get("_install") or "")
+                        changed = False
+                        if not _CLIENT_ID_RE.match(cid):
+                            cid = uuid.uuid4().hex
+                            changed = True
+                        elif fp and saved_fp and saved_fp != fp:
+                            # Profil başka makineden kopyalanmış: ortak kimlik çakışmasını önle
+                            cid = uuid.uuid4().hex
+                            changed = True
+                        self.data["client_id"] = cid
+                        self.data["_install"] = fp or saved_fp
+                        if fp and saved_fp != fp:
+                            changed = True  # izi damgala (az önce üretilmiş/benimsenen kimlik)
                         self.data["last_ip"] = str(raw.get("last_ip", ""))[:64]
+                        if changed:
+                            self.save()
                         return
             except (OSError, ValueError) as exc:
                 log("WARNING", f"Profil okunamadı, varsayılan kullanılacak: {exc}")
@@ -306,10 +341,16 @@ class WorldStore:
                 achievements = [str(a) for a in (rec.get("achievements") or []) if isinstance(a, str)]
                 has_skateboard = bool(rec.get("has_skateboard", False))
                 skate_equipped = bool(rec.get("skate_equipped", False)) and has_skateboard
+                # Kapılar oyuncu başına: eski dünya-geneli bayraklar miras alınmaz
+                gate_unlocked = bool(rec.get("gate_unlocked", False))
+                ice_gate_unlocked = bool(rec.get("ice_gate_unlocked", False))
+                digital_gate_unlocked = bool(rec.get("digital_gate_unlocked", False))
                 rec.update({"gold": gold, "pets": pets, "equipped": equipped,
                             "next_pet_id": next_pet_id, "color": color,
                             "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
                             "has_skateboard": has_skateboard, "skate_equipped": skate_equipped,
+                            "gate_unlocked": gate_unlocked, "ice_gate_unlocked": ice_gate_unlocked,
+                            "digital_gate_unlocked": digital_gate_unlocked,
                             "client_id": cid or str(rec.get("client_id") or ""), "last_ip": ip})
             else:
                 name = sanitize_name(requested_name, "Oyuncu", 16)
@@ -324,11 +365,16 @@ class WorldStore:
                 achievements = []
                 has_skateboard = False
                 skate_equipped = False
+                gate_unlocked = False
+                ice_gate_unlocked = False
+                digital_gate_unlocked = False
                 rec = {
                     "name": name, "gold": gold, "pets": pets, "equipped": equipped,
                     "next_pet_id": next_pet_id, "color": color,
                     "pet_slot_bonus": pet_slot_bonus, "achievements": achievements,
                     "has_skateboard": has_skateboard, "skate_equipped": skate_equipped,
+                    "gate_unlocked": gate_unlocked, "ice_gate_unlocked": ice_gate_unlocked,
+                    "digital_gate_unlocked": digital_gate_unlocked,
                     "client_id": cid, "last_ip": ip,
                     "first_seen": now_ts(), "last_seen": now_ts(),
                 }
@@ -342,6 +388,8 @@ class WorldStore:
             "equipped": list(equipped), "next_pet_id": next_pet_id, "color": color,
             "pet_slot_bonus": int(pet_slot_bonus), "achievements": list(achievements),
             "has_skateboard": bool(has_skateboard), "skate_equipped": bool(skate_equipped),
+            "gate_unlocked": bool(gate_unlocked), "ice_gate_unlocked": bool(ice_gate_unlocked),
+            "digital_gate_unlocked": bool(digital_gate_unlocked),
             "save_key": key, "client_id": cid,
             "total_players": len(players), "world_name": world.get("name", "Dünya"),
         }
@@ -379,6 +427,9 @@ class WorldStore:
                     "achievements": achievements,
                     "has_skateboard": has_skateboard,
                     "skate_equipped": skate_equipped,
+                    "gate_unlocked": bool(p.get("gate_unlocked", prev.get("gate_unlocked", False))),
+                    "ice_gate_unlocked": bool(p.get("ice_gate_unlocked", prev.get("ice_gate_unlocked", False))),
+                    "digital_gate_unlocked": bool(p.get("digital_gate_unlocked", prev.get("digital_gate_unlocked", False))),
                     "client_id": str(p.get("client_id") or prev.get("client_id") or ""),
                     "last_ip": ip,
                     "first_seen": prev.get("first_seen", now_ts()),
