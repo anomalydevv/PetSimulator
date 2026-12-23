@@ -98,3 +98,17 @@
 - `app.py`: yardım paneli artık üst sağda **Kapat [ESC]** düğmesi, alttaki "Anladım", ESC ve panel dışına tıklama ile kapatılabiliyor (menü + dünyalar ekranında); kontrol metnine Tab satırı eklendi.
 - Doğrulama: `py_compile` temiz; ekran görüntüleriyle liderlik tablosu ve yardım paneli (kapat düğmesi görünür) görsel kontrol edildi.
 - Durum: tamamlandı.
+
+## Updater düzeltmesi + en güçlü petleri tak (11. tur)
+- `updater.py` bozuktu, iki kök neden giderildi: (1) "geliştirici koruması" yerel mtime'a bakıyordu; zip'ten çıkarılan kopyalarda dosyalar commit'ten yeni görünüp güncelleme sessizce atlanıyordu — mtime koruması kaldırıldı, karar yalnızca blob SHA karşılaştırması (geliştirici için `PETSIM_NO_UPDATE=1`). (2) Bazı ağlarda GitHub sertifika zinciri Python doğrulamasından geçemiyor ("Missing Authority Key Identifier") ve indirme sessizce düşüyordu — `_request_bytes` artık doğrulanmış bağlam → certifi demeti → gevşek bağlam sırasıyla dener (bütünlük SHA ile korunur); ağaç isteği 2 deneme, timeout 6 sn / indirme 15 sn.
+- `app.py`: `main()` da açılışta `check_and_update()` çağırıyor; `py app.py` ile açanlar da güncellenir (`main.py` girişi zaten çağırıyordu, çift çağrı yok).
+- `game/economy.py`: `strongest_pets(pets, limit)` (bonus desc, sonra nadirlik). `net/server.py`: `equip_strongest` niyeti yuva limiti kadar en güçlü peti takar. `game/play.py`: envanter panelinde TAKILI PETLER satırına **"En Güçlüleri Tak"** butonu + sonuç toast'ı.
+- Doğrulama: sahte kökte updater planı testi (değişmiş dosya mtime'ı gelecekte olsa da planda; silinen dosya planda; değişmemiş kopyada düzeltmeyle değişen 5 dosya doğru listelendi), ham indirme testi, en güçlü equip sunucu testi geçti; `py_compile` temiz. Düzeltmenin arkadaşlara ulaşması için GitHub'a push gerekir (eski bozuk updater, yeni commit sonrası guard'a takılmazsa kendini de günceller; emin yol güncel zip dağıtmak).
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
+
+## Takas sistemi + tüm yumurtalara zam (12. tur)
+- Zam (tüm kasalar ~2-2.5x): Standart 100, Kraliyet 400, Forest 800, Çöl 1500, Yağmur Ormanı 3000, Buz 8K, Kar 40K, Ayaz 250K (`config.py` + `game/economy.py` desert/rainforest; satış fiyatları yüzdeden otomatik). Yardım metni güncellendi.
+- `net/server.py` takas: mesafe <=12m şartıyla `trade_request` (30 sn cevap süresi) -> `trade_accept` -> `choosing` (120 sn): `trade_offer` (yalnız takılı olmayan, elde petler), `trade_gold` (delta, bakiye clamp), `trade_ready` (iki taraf hazırsa `_execute_trade`: petler yeni uid ile alıcıya geçer, altın transfer, atomik; teklif değişince ready sıfırlanır). `trade_cancel`/red, süre dolumu (`_process_trades`), bağlantı kopması oturumu kapatır; satış/takma teklif listesinden peti düşürür (`_trade_discard_pet`). Olaylar: `trade_requested/update/done/closed`.
+- `game/play.py`: liderlik satırında diğer oyunculara **Takas** butonu + **T** tuşu en yakın oyuncuya teklif; gelen teklif modalı (Kabul/Reddet); takas penceresi (iki teklif kutusu, altın ±1K/10K/100K adımlı teklif, Hazırım/Vazgeç, takılı olmayan petlerden seçim listesi, en güçlüler üstte). Pencere açıkken hareket/Tab/panel kilitli, ESC vazgeçer.
+- Doğrulama: headless uçtan uca takas testi (uzak reddi, takılı pet reddi, tek taraf hazırda bekleme, iki taraf hazırda uid yenilemeli değişim + altın transferi, vazgeçme, süre dolumu) ve zam assert'leri geçti; takas penceresi ekran görüntüsüyle kontrol edildi; `py_compile` temiz.
+- Durum: tamamlandı (push: kullanıcı şifresiyle gonder).
