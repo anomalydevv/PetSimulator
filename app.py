@@ -696,9 +696,9 @@ class App:
                      "Altın yığını bitince kaybolur ve 10 saniye sonra haritanın başka bir yerinde yeniden çıkar."),
             ("KONTROLLER", "WASD: hareket  ·  Shift: hızlı koş  ·  Sağ tık + sürükle: kamera  ·  Fare tekerleği: yakınlaş/uzaklaş\n"
                             "Sol tık: altın yığınına vur  ·  E: envanter; kasa yanında kasa paneli; geçitte kapıyı açar  ·  "
-                            "Tab: liderlik tablosu  ·  ESC: duraklat / paneli kapat"),
-            ("ALTIN VE PETLER", "Petsiz her tıklama +1 altın. Kasalar: Standart 50, Kraliyet 200, Forest 400, Çöl 750, "
-                                 "Yağmur Ormanı 1500, Buz 4K, Kar 20K, Ayaz 120K altın; kasa panellerinde her petin çıkma oranı "
+                            "Tab: liderlik tablosu  ·  T: yakındaki oyuncuya takas teklifi  ·  ESC: duraklat / paneli kapat"),
+            ("ALTIN VE PETLER", "Petsiz her tıklama +1 altın. Kasalar: Standart 100, Kraliyet 400, Forest 800, Çöl 1500, "
+                                 "Yağmur Ormanı 3000, Buz 8K, Kar 40K, Ayaz 250K altın; kasa panellerinde her petin çıkma oranı "
                                  "yazar (1 veya 3 yumurta açılır). Petler gerçek değerinin 4'te birine satılır. Takılı petler "
                                  "tıkladığın altına 0,7 saniyede bir kendi saldırı tarzı ve efektiyle vurur; uzaklaşırsan seni "
                                  "takip eder. Başlangıçta en fazla 3 pet takılır; ormandaki tüccardan 50K karşılığı (+1 yuva, "
@@ -761,6 +761,11 @@ class App:
 
 
 def main():
+    try:
+        from updater import check_and_update
+        check_and_update()
+    except Exception:
+        pass
     app = App()
     app.run()
 
