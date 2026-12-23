@@ -366,7 +366,9 @@ class GameServer:
                 self._close_conn(conn)
                 return
             try:
-                ident = self.store.resolve_identity(self.world_id, conn.ip, requested)
+                ident = self.store.resolve_identity(
+                    self.world_id, conn.ip, requested,
+                    client_id=str(msg.get("client_id") or ""))
             except Exception as exc:
                 log("ERROR", f"Kimlik çözümlenemedi ({conn.ip}): {exc}")
                 self._send(conn, {"t": "error", "code": "no_world", "text": "Dünya artık mevcut değil."})
@@ -386,6 +388,8 @@ class GameServer:
                 "gold": int(ident["gold"]), "pets": [dict(p) for p in ident["pets"]],
                 "equipped": list(ident["equipped"]), "next_pet_id": int(ident["next_pet_id"]),
                 "pet_slot_bonus": int(ident.get("pet_slot_bonus", 0) or 0),
+                "save_key": str(ident.get("save_key") or conn.ip),
+                "client_id": str(ident.get("client_id") or ""),
                 "achievements": list(ident.get("achievements") or []),
                 "has_skateboard": bool(ident.get("has_skateboard", False)),
                 "skate_equipped": bool(ident.get("skate_equipped", False)),
@@ -1149,16 +1153,25 @@ class GameServer:
     def _persist(self, force: bool = False) -> None:
         if not self._dirty and not force:
             return
-        with self.lock:
-            runtime = [dict(p) for p in self._players.values()]
-            gold = self._gold_records()
-        ok = self.store.save_runtime(self.world_id, runtime, gold, extra={
-            "gate_unlocked": bool(self.gate_unlocked),
-            "ice_gate_unlocked": bool(self.ice_gate_unlocked),
-        })
+        try:
+            with self.lock:
+                runtime = [dict(p) for p in self._players.values()]
+                gold = self._gold_records()
+            ok = self.store.save_runtime(self.world_id, runtime, gold, extra={
+                "gate_unlocked": bool(self.gate_unlocked),
+                "ice_gate_unlocked": bool(self.ice_gate_unlocked),
+            })
+        except Exception as exc:
+            # Kayıt hatası oyun döngüsünü/durdurmayı kesmesin; dirty kalır, yeniden denenir
+            log("ERROR", f"Dünya kaydedilemedi ({self.world_id}): {exc}")
+            return
         if ok:
             self._dirty = False
             self._last_autosave = time.time()
+            if force:
+                total = sum(int(p.get("gold", 0) or 0) for p in runtime)
+                log("INFO", f"Dünya kaydedildi: '{self.world_name}' | oyuncu={len(runtime)} | "
+                            f"toplam altın={total} | geçitler orman={self.gate_unlocked} buz={self.ice_gate_unlocked}.")
 
     def _on_disconnect(self, conn: ClientConn, reason: str) -> None:
         conn.alive = False
