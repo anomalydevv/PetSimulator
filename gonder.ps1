@@ -7,7 +7,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 Add-Type -AssemblyName System.Net.Http
 
 $SourceDir = $PSScriptRoot
-$NexVmRoot = "C:\Users\ogrenci\Sandbox\nexVM-main"
+$NexVmRoot = "C:\Users\ogrenci\Sandbox\nexVM-main\nexVM-main"
 $AuthDir = Join-Path $NexVmRoot "auth"
 $VerifierFile = Join-Path $AuthDir "verifier.txt"
 $DataFile = Join-Path $AuthDir "github.dat"
