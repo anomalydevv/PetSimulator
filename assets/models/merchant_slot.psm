@@ -1,0 +1,308 @@
+{
+  "format": "PSM",
+  "version": 1,
+  "name": "merchant_slot",
+  "units": "meters",
+  "palette": {
+    "wood": [
+      138,
+      96,
+      58
+    ],
+    "wood_dark": [
+      94,
+      62,
+      38
+    ],
+    "wood_light": [
+      180,
+      134,
+      86
+    ],
+    "canopy": [
+      58,
+      128,
+      84
+    ],
+    "accent": [
+      255,
+      204,
+      80
+    ],
+    "sign": [
+      240,
+      248,
+      214
+    ],
+    "gold": [
+      255,
+      204,
+      80
+    ]
+  },
+  "meshes": {
+    "default": [
+      {
+        "op": "base",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.6,
+            0.95,
+            1.15
+          ],
+          "pos": [
+            0,
+            0.48,
+            0
+          ]
+        },
+        "color": "wood"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.8,
+            0.12,
+            1.35
+          ],
+          "pos": [
+            0,
+            1.02,
+            0
+          ]
+        },
+        "color": "wood_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            2.8,
+            0.1,
+            0.18
+          ],
+          "pos": [
+            0,
+            0.92,
+            0.64
+          ]
+        },
+        "color": "accent"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.09,
+          "height": 2.1,
+          "segments": 8,
+          "pos": [
+            1.25,
+            1.05,
+            0.45
+          ]
+        },
+        "color": "wood_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.09,
+          "height": 2.1,
+          "segments": 8,
+          "pos": [
+            -1.25,
+            1.05,
+            0.45
+          ]
+        },
+        "color": "wood_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.09,
+          "height": 1.7,
+          "segments": 8,
+          "pos": [
+            1.25,
+            0.85,
+            -0.48
+          ]
+        },
+        "color": "wood_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "cylinder",
+          "radius": 0.09,
+          "height": 1.7,
+          "segments": 8,
+          "pos": [
+            -1.25,
+            0.85,
+            -0.48
+          ]
+        },
+        "color": "wood_dark"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            3.1,
+            0.1,
+            1.7
+          ],
+          "pos": [
+            0,
+            2.18,
+            0
+          ]
+        },
+        "color": "canopy",
+        "rot": [
+          8,
+          0,
+          0
+        ]
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            3.1,
+            0.07,
+            0.22
+          ],
+          "pos": [
+            0,
+            2.02,
+            0.82
+          ]
+        },
+        "color": "accent"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            1.7,
+            0.42,
+            0.08
+          ],
+          "pos": [
+            0,
+            1.72,
+            0.62
+          ]
+        },
+        "color": "sign"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.11,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            1.05,
+            1.86,
+            0.55
+          ]
+        },
+        "color": "accent"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.11,
+          "segments": 7,
+          "stacks": 4,
+          "pos": [
+            -1.05,
+            1.86,
+            0.55
+          ]
+        },
+        "color": "accent"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.55,
+            0.55,
+            0.55
+          ],
+          "pos": [
+            1.05,
+            0.28,
+            0.85
+          ]
+        },
+        "color": "wood_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "box",
+          "size": [
+            0.45,
+            0.45,
+            0.45
+          ],
+          "pos": [
+            -1.08,
+            0.23,
+            0.82
+          ]
+        },
+        "color": "wood_light"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.09,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            0.62,
+            1.15,
+            0.3
+          ]
+        },
+        "color": "gold"
+      },
+      {
+        "op": "add",
+        "shape": {
+          "type": "sphere",
+          "radius": 0.09,
+          "segments": 6,
+          "stacks": 3,
+          "pos": [
+            -0.45,
+            1.15,
+            0.35
+          ]
+        },
+        "color": "gold"
+      }
+    ]
+  }
+}
